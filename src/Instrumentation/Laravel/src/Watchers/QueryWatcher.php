@@ -69,9 +69,12 @@ class QueryWatcher extends Watcher
         $span->end($nowInNs);
     }
 
-    private function calculateQueryStartTime(int $nowInNs, float $queryTimeMs): int
+    /**
+     * @param float|null $queryTimeMs Laravel documents the time of the event as nullable
+     */
+    private function calculateQueryStartTime(int $nowInNs, ?float $queryTimeMs): int
     {
-        return (int) ((float) $nowInNs - ($queryTimeMs * 1E6));
+        return (int) ((float) $nowInNs - (($queryTimeMs ?? 0.0) * 1E6));
     }
 
     /**

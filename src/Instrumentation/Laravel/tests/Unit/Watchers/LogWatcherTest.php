@@ -57,6 +57,7 @@ class LogWatcherTest extends TestCase
     private function createWatcher(): LogWatcher
     {
         $mockApplication = $this->createMock(Application::class);
+        /** @psalm-suppress UndefinedInterfaceMethod */
         $mockApplication
             ->method('offsetGet')
             ->with('log')
@@ -72,6 +73,7 @@ class LogWatcherTest extends TestCase
 
     private function emit(LogWatcher $watcher, string $message, array $context = [], string $level = 'info'): void
     {
+        /** @psalm-suppress ArgumentTypeCoercion */
         $watcher->recordLog(new MessageLogged($level, $message, $context));
     }
 
