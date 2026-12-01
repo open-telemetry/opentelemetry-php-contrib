@@ -14,6 +14,7 @@ use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\Contrib\Instrumentation\Laravel\LaravelInstrumentation;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
+use OpenTelemetry\SemConv\Version;
 
 class QueryWatcher extends Watcher
 {
@@ -48,7 +49,10 @@ class QueryWatcher extends Watcher
         /** @psalm-suppress ArgumentTypeCoercion */
         $span = $this->context
             ->tracerProvider
-            ->getTracer(LaravelInstrumentation::buildProviderName('query'))
+            ->getTracer(
+                LaravelInstrumentation::buildProviderName('query'),
+                schemaUrl: Version::VERSION_1_45_0->url(),
+            )
             ->spanBuilder($spanName)
             ->setSpanKind(SpanKind::KIND_CLIENT)
             ->setStartTimestamp($this->calculateQueryStartTime($nowInNs, $query->time))
@@ -61,7 +65,7 @@ class QueryWatcher extends Watcher
             DbAttributes::DB_QUERY_TEXT => $query->sql,
 
             ServerAttributes::SERVER_ADDRESS => $query->connection->getConfig('host'),
-            ServerAttributes::SERVER_PORT => $query->connection->getConfig('port'),
+            ServerAttributes::SERVER_PORT => is_numeric($port = $query->connection->getConfig('port')) ? (int) $port : null,
         ];
 
         /** @psalm-suppress PossiblyInvalidArgument */

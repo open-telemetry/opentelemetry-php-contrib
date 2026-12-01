@@ -6,6 +6,7 @@ namespace OpenTelemetry\Contrib\Instrumentation\Laravel\Hooks\Illuminate\Queue;
 
 use Illuminate\Contracts\Queue\Queue as QueueContract;
 use Illuminate\Queue\BeanstalkdQueue;
+use Illuminate\Queue\DatabaseQueue;
 use Illuminate\Queue\RedisQueue;
 use Illuminate\Queue\SqsQueue;
 use OpenTelemetry\SemConv\Incubating\Attributes\MessagingIncubatingAttributes;
@@ -34,6 +35,20 @@ trait AttributesBuilder
         ], $this->contextualMessageSystemAttributes($queue, $payload, $queueName, $options, ...$params));
     }
 
+    /**
+     * The operation, which every messaging span has to name. Laravel's queues have no operation names of their own,
+     * so the name is the type.
+     *
+     * @return array<non-empty-string, string>
+     */
+    private function operationAttributes(string $type): array
+    {
+        return [
+            MessagingIncubatingAttributes::MESSAGING_OPERATION_NAME => $type,
+            MessagingIncubatingAttributes::MESSAGING_OPERATION_TYPE => $type,
+        ];
+    }
+
     private function contextualMessageSystemAttributes(
         QueueContract $queue,
         array $payload,
@@ -45,6 +60,7 @@ trait AttributesBuilder
             $queue instanceof BeanstalkdQueue => $this->beanstalkContextualAttributes($queue, $payload, $queueName, $options, ...$params),
             $queue instanceof RedisQueue => $this->redisContextualAttributes($queue, $payload, $queueName, $options, ...$params),
             $queue instanceof SqsQueue => $this->awsSqsContextualAttributes($queue, $payload, $queueName, $options, ...$params),
+            $queue instanceof DatabaseQueue => [MessagingIncubatingAttributes::MESSAGING_DESTINATION_NAME => $queue->getQueue($queueName)],
             default => [],
         };
     }

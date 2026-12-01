@@ -32,7 +32,7 @@ class SyncQueue implements Hook
     ): void {
         $tracer = $context->tracerProvider->getTracer(
             LaravelInstrumentation::buildProviderName('queue', 'sync'),
-            schemaUrl: Version::VERSION_1_24_0->url(),
+            schemaUrl: Version::VERSION_1_45_0->url(),
         );
 
         $this->hookPush($hookManager, $tracer);

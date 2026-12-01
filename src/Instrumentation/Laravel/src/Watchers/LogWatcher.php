@@ -69,7 +69,7 @@ class LogWatcher extends Watcher
 
         $logBuilder = $this->context->loggerProvider->getLogger(
             LaravelInstrumentation::buildProviderName('logger'),
-            schemaUrl: Version::VERSION_1_24_0->url(),
+            schemaUrl: Version::VERSION_1_45_0->url(),
         )->logRecordBuilder();
 
         $context = array_filter($log->context, static fn ($value) => $value !== null);

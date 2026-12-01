@@ -36,7 +36,7 @@ class Kernel implements Hook
     ): void {
         $tracer = $context->tracerProvider->getTracer(
             LaravelInstrumentation::buildProviderName('console', 'kernel'),
-            schemaUrl: Version::VERSION_1_24_0->url(),
+            schemaUrl: Version::VERSION_1_45_0->url(),
         );
 
         if ($configuration->shouldTraceCli()) {

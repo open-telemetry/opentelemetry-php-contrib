@@ -56,7 +56,7 @@ class Queue implements Hook
                     CodeAttributes::CODE_FILE_PATH => $filename,
                     CodeAttributes::CODE_LINE_NUMBER => $lineno,
                     MessagingIncubatingAttributes::MESSAGING_BATCH_MESSAGE_COUNT => count($params[0] ?? []),
-                ], $this->contextualMessageSystemAttributes($queue, []));
+                ], $this->operationAttributes(MessagingIncubatingAttributes::MESSAGING_OPERATION_TYPE_VALUE_SEND), $this->contextualMessageSystemAttributes($queue, [], $params[2] ?? null));
 
                 /** @psalm-suppress ArgumentTypeCoercion */
                 $span = $tracer
@@ -93,12 +93,12 @@ class Queue implements Hook
                     default => $params[0],
                 };
 
-                $attributes = [
+                $attributes = array_merge([
                     CodeAttributes::CODE_FUNCTION_NAME => sprintf('%s::%s', $class, $function),
                     CodeAttributes::CODE_FILE_PATH => $filename,
                     CodeAttributes::CODE_LINE_NUMBER => $lineno,
                     'messaging.message.delivery_timestamp' => $estimateDeliveryTimestamp,
-                ];
+                ], $this->operationAttributes(MessagingIncubatingAttributes::MESSAGING_OPERATION_TYPE_VALUE_CREATE), $this->contextualMessageSystemAttributes($queue, [], $params[3] ?? null));
 
                 /** @psalm-suppress ArgumentTypeCoercion */
                 $span = $tracer
@@ -128,8 +128,11 @@ class Queue implements Hook
             QueueContract::class,
             'pushRaw',
             preHook: function (QueueContract $queue, array $params, string $_class, string $_function, ?string $_filename, ?int $_lineno) use ($tracer) {
-                /** @phan-suppress-next-line PhanParamTooFewUnpack */
-                $attributes = $this->buildMessageAttributes($queue, ...$params);
+                $attributes = array_merge(
+                    /** @phan-suppress-next-line PhanParamTooFewUnpack */
+                    $this->buildMessageAttributes($queue, ...$params),
+                    $this->operationAttributes(MessagingIncubatingAttributes::MESSAGING_OPERATION_TYPE_VALUE_CREATE),
+                );
 
                 $parent = Context::getCurrent();
                 /** @psalm-suppress ArgumentTypeCoercion */

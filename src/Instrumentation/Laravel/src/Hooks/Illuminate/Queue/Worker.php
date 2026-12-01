@@ -57,7 +57,10 @@ class Worker implements Hook
 
                 $context = $textMapPropagator->extract($job->payload());
                 $queue = $worker->getManager()->connection($connectionName);
-                $attributes = $this->buildMessageAttributes($queue, $job->getRawBody(), $job->getQueue());
+                $attributes = array_merge(
+                    $this->buildMessageAttributes($queue, $job->getRawBody(), $job->getQueue()),
+                    $this->operationAttributes(MessagingIncubatingAttributes::MESSAGING_OPERATION_TYPE_VALUE_PROCESS),
+                );
 
                 /** @psalm-suppress ArgumentTypeCoercion */
                 $spanBuilder = $tracer
@@ -116,7 +119,10 @@ class Worker implements Hook
                 $connection = $params[0];
                 $queue = $params[1];
 
-                $attributes = $this->buildMessageAttributes($connection, '', $queue);
+                $attributes = array_merge(
+                    $this->buildMessageAttributes($connection, '', $queue),
+                    $this->operationAttributes(MessagingIncubatingAttributes::MESSAGING_OPERATION_TYPE_VALUE_RECEIVE),
+                );
 
                 /** @psalm-suppress ArgumentTypeCoercion */
                 $span = $tracer

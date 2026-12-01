@@ -107,6 +107,9 @@ class QueueTest extends TestCase
 
         $this->assertEquals('send dummy-queue', $this->storage[0]->getName());
         $this->assertEquals(10, $this->storage[0]->getAttributes()->get(MessagingIncubatingAttributes::MESSAGING_BATCH_MESSAGE_COUNT));
+        $this->assertSame('send', $this->storage[0]->getAttributes()->get(MessagingIncubatingAttributes::MESSAGING_OPERATION_NAME));
+        $this->assertSame('send', $this->storage[0]->getAttributes()->get(MessagingIncubatingAttributes::MESSAGING_OPERATION_TYPE));
+        $this->assertSame('aws.sqs', $this->storage[0]->getAttributes()->get(MessagingIncubatingAttributes::MESSAGING_SYSTEM_NAME));
     }
 
     public function test_it_can_create_with_redis(): void

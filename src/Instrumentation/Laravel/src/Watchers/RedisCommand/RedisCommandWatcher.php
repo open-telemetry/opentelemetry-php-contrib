@@ -18,6 +18,7 @@ use OpenTelemetry\Contrib\Instrumentation\Laravel\Watchers\Watcher;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Incubating\Attributes\DbIncubatingAttributes;
+use OpenTelemetry\SemConv\Version;
 use Throwable;
 
 /**
@@ -54,7 +55,10 @@ class RedisCommandWatcher extends Watcher
         /** @psalm-suppress ArgumentTypeCoercion */
         $span = $this->context
             ->tracerProvider
-            ->getTracer(LaravelInstrumentation::buildProviderName('redis'))
+            ->getTracer(
+                LaravelInstrumentation::buildProviderName('redis'),
+                schemaUrl: Version::VERSION_1_45_0->url(),
+            )
             ->spanBuilder($operationName)
             ->setSpanKind(SpanKind::KIND_CLIENT)
             ->setStartTimestamp($this->calculateQueryStartTime($nowInNs, $event->time))
@@ -67,6 +71,7 @@ class RedisCommandWatcher extends Watcher
             DbAttributes::DB_OPERATION_NAME => $operationName,
             DbAttributes::DB_QUERY_TEXT => Serializer::serializeCommand($event->command, $event->parameters),
             ServerAttributes::SERVER_ADDRESS => $this->fetchDbHost($event->connection),
+            ServerAttributes::SERVER_PORT => $this->fetchDbPort($event->connection),
         ];
 
         /** @psalm-suppress PossiblyInvalidArgument */
@@ -79,17 +84,40 @@ class RedisCommandWatcher extends Watcher
         return (int) ((float) $nowInNs - ($queryTimeMs * 1E6));
     }
 
-    private function fetchDbIndex(Connection $connection): ?int
+    /**
+     * The database index, as the string that `db.namespace` is.
+     */
+    private function fetchDbIndex(Connection $connection): ?string
     {
         try {
             if ($connection instanceof PhpRedisConnection) {
-                return $connection->client()->getDbNum();
+                return (string) $connection->client()->getDbNum();
             } elseif ($connection instanceof PredisConnection) {
                 /** @psalm-suppress PossiblyUndefinedMethod */
-                return $connection->client()->getConnection()->getParameters()->database;
+                $database = $connection->client()->getConnection()->getParameters()->database;
+
+                return $database === null ? null : (string) $database;
             }
 
             return null;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    private function fetchDbPort(Connection $connection): ?int
+    {
+        try {
+            if ($connection instanceof PhpRedisConnection) {
+                $port = $connection->client()->getPort();
+            } elseif ($connection instanceof PredisConnection) {
+                /** @psalm-suppress PossiblyUndefinedMethod */
+                $port = $connection->client()->getConnection()->getParameters()->port;
+            } else {
+                return null;
+            }
+
+            return is_numeric($port) ? (int) $port : null;
         } catch (Throwable) {
             return null;
         }

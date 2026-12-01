@@ -53,6 +53,9 @@ class WorkerTest extends TestCase
         $this->assertSame('Task: job-with-parent-trace', $this->storage[0]->getBody());
         $this->assertSame('process (anonymous)', $this->storage[1]->getName());
         $this->assertSame(DummyJob::class, $span->getAttributes()->get('messaging.message.job_name'));
+        $this->assertSame('process', $span->getAttributes()->get('messaging.operation.name'));
+        $this->assertSame('process', $span->getAttributes()->get('messaging.operation.type'));
+        $this->assertSame('https://opentelemetry.io/schemas/1.45.0', $span->getInstrumentationScope()->getSchemaUrl());
     }
 
     public function test_linked_job_has_new_trace_with_link_to_parent(): void
