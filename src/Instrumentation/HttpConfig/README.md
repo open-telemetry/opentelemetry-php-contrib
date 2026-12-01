@@ -47,6 +47,22 @@ instrumentation/development:
       known_http_methods: [ CONNECT, DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT, QUERY, TRACE, CUSTOM ]
 ```
 
+#### General sanitization
+
+The `default` sanitizer follows the general sanitization options of declarative configuration:
+
+```yaml
+instrumentation/development:
+  general:
+    sanitization:
+      url:
+        sensitive_query_parameters: [ token, sig ]
+```
+
+`sensitive_query_parameters` lists the query parameters whose values are redacted. Names are case-sensitive. The list
+replaces the default list, it does not add to it, and an empty list disables the redaction of query parameters. User
+info is redacted either way. Sanitizers listed under `uri_sanitizers` besides `default` are not affected.
+
 ### Env-based configuration
 
 ```dotenv
@@ -55,6 +71,9 @@ OTEL_INSTRUMENTATION_HTTP_KNOWN_METHODS="CONNECT,DELETE,GET,HEAD,OPTIONS,PATCH,P
 ```
 
 ## Usage
+
+`HttpConfig::fromConfigProperties()` returns the configured `HttpConfig`, or the defaults when none is configured, with
+the general sanitization options applied.
 
 ```php
 use OpenTelemetry\API\Configuration\ConfigProperties;
@@ -67,8 +86,8 @@ final class CustomHttpInstrumentation implements Instrumentation
 {
     public function register(HookManagerInterface $hookManager, ConfigProperties $configuration, Context $context): void
     {
-        $httpConfig = $configuration->get(HttpConfig::class) ?? new HttpConfig();
-        
+        $httpConfig = HttpConfig::fromConfigProperties($configuration);
+
         $httpConfig->...
     }
 }

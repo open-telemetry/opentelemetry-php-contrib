@@ -1,0 +1,12 @@
+file_format: '1.0'
+instrumentation/development:
+  general:
+    sanitization:
+      url:
+        sensitive_query_parameters: [ token ]
+  php:
+    http:
+      uri_sanitizers:
+        - default:
+        - redact_query_string_values:
+            query_keys: [ passwd ]
