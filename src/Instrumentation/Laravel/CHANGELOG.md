@@ -9,28 +9,29 @@ upgraders can check them in one place.
 ### Breaking changes
 
 - Every instrumentation scope reports schema URL 1.45.0. Most reported 1.24.0, and the HTTP client, query and
-  Redis scopes reported none.
+  Redis scopes reported none ([#782]).
 - `http.request.method` is `_OTHER` for a method the HTTP conventions do not list, on server and client spans. The
-  method as sent is in `http.request.method_original`, and the span name starts with `HTTP` instead of the method.
+  method as sent is in `http.request.method_original`, and the span name starts with `HTTP` instead of the method
+  ([#782]).
 - `network.protocol.version` on HTTP server spans is the version alone, such as `1.1`, before the response is
-  known. It was `HTTP/1.1`.
-- `db.namespace` on Redis spans is a string, as the conventions define it. It was an integer.
-- `server.port` on query spans is an integer when the connection configures the port as a string.
+  known. It was `HTTP/1.1` ([#782]).
+- `db.namespace` on Redis spans is a string, as the conventions define it. It was an integer ([#782]).
+- `server.port` on query spans is an integer when the connection configures the port as a string ([#782]).
 
 ### Added
 
 - `error.type` on spans that end with an exception, on HTTP server spans for a 5xx response, and on HTTP client
-  spans for a 4xx or 5xx response or a failed connection.
-- `messaging.operation.name` and `messaging.operation.type` on queue spans.
-- `messaging.destination.name` on spans for the `database` queue.
-- `messaging.system.name` and `messaging.destination.name` on the span for `Queue::later()`.
-- `network.peer.port` on HTTP server spans.
-- `server.port` on Redis spans.
+  spans for a 4xx or 5xx response or a failed connection ([#782]).
+- `messaging.operation.name` and `messaging.operation.type` on queue spans ([#782]).
+- `messaging.destination.name` on spans for the `database` queue ([#782]).
+- `messaging.system.name` and `messaging.destination.name` on the span for `Queue::later()` ([#782]).
+- `network.peer.port` on HTTP server spans ([#782]).
+- `server.port` on Redis spans ([#782]).
 
 ### Fixed
 
 - The span for `Queue::bulk()` reports the queue it was given in `messaging.destination.name`, not the default
-  queue.
+  queue ([#782]).
 
 ## 1.11.0 - 2026-11-28
 
@@ -53,3 +54,4 @@ See the [GitHub releases](https://github.com/opentelemetry-php/contrib-auto-lara
 
 [#772]: https://github.com/open-telemetry/opentelemetry-php-contrib/pull/772
 [#775]: https://github.com/open-telemetry/opentelemetry-php-contrib/pull/775
+[#782]: https://github.com/open-telemetry/opentelemetry-php-contrib/pull/782
