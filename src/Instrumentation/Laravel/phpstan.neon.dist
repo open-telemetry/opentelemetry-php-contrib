@@ -6,12 +6,6 @@ parameters:
         - 'tests/*'    
     tmpDir: var/cache/phpstan
     level: 5
-    ignoreErrors:
-        # Reported with the symfony/config that PHP 8.1 installs, and not with later versions.
-        -
-            identifier: method.notFound
-            path: src/Configuration/Config/LaravelComponentProvider.php
-            reportUnmatched: false
     paths:
         - src
         - tests
