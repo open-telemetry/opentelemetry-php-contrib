@@ -7,6 +7,7 @@ namespace OpenTelemetry\Contrib\Instrumentation\Laravel\Hooks;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use Throwable;
 
 trait PostHookTrait
@@ -23,6 +24,7 @@ trait PostHookTrait
 
         if ($exception) {
             $span->recordException($exception);
+            $span->setAttribute(ErrorAttributes::ERROR_TYPE, $exception::class);
             $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
         }
 

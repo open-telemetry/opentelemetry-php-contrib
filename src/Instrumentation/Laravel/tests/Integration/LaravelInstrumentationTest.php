@@ -15,6 +15,7 @@ use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Common\Time\TestClock;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
 use OpenTelemetry\SemConv\Attributes\ExceptionAttributes;
+use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 
@@ -42,11 +43,37 @@ class LaravelInstrumentationTest extends TestCase
         $this->assertCount(1, $this->storage);
         $span = $this->storage[0];
         $this->assertSame('GET /', $span->getName());
+        $this->assertSame('https://opentelemetry.io/schemas/1.45.0', $span->getInstrumentationScope()->getSchemaUrl());
+        $this->assertSame('GET', $span->getAttributes()->get(HttpAttributes::HTTP_REQUEST_METHOD));
+        $this->assertFalse($span->getAttributes()->has('http.request.method_original'));
+        $this->assertSame('1.1', $span->getAttributes()->get('network.protocol.version'));
+        $this->assertFalse($span->getAttributes()->has('error.type'));
 
         $response = Http::fake()->get('https://opentelemetry.io');
         $this->assertEquals(200, $response->status());
         $span = $this->storage[1];
         $this->assertSame('GET', $span->getName());
+        $this->assertSame('https://opentelemetry.io/schemas/1.45.0', $span->getInstrumentationScope()->getSchemaUrl());
+    }
+
+    public function test_server_error_sets_error_type(): void
+    {
+        $this->router()->get('/', fn () => response('broken', 503));
+
+        $this->call('GET', '/');
+
+        $span = $this->storage[0];
+        $this->assertSame('503', $span->getAttributes()->get('error.type'));
+    }
+
+    public function test_unknown_method_is_reported_as_other(): void
+    {
+        $this->call('PURGE', '/');
+
+        $span = $this->storage[0];
+        $this->assertSame('HTTP', $span->getName());
+        $this->assertSame('_OTHER', $span->getAttributes()->get(HttpAttributes::HTTP_REQUEST_METHOD));
+        $this->assertSame('PURGE', $span->getAttributes()->get('http.request.method_original'));
     }
 
     public function test_cache_log_db(): void
@@ -82,12 +109,14 @@ class LaravelInstrumentationTest extends TestCase
         $this->assertSame(':memory:', $span->getAttributes()->get(DbAttributes::DB_NAMESPACE));
         $this->assertSame('select 1', $span->getAttributes()->get(DbAttributes::DB_QUERY_TEXT));
         $this->assertSame('sqlite', $span->getAttributes()->get(DbAttributes::DB_SYSTEM_NAME));
+        $this->assertSame('https://opentelemetry.io/schemas/1.45.0', $span->getInstrumentationScope()->getSchemaUrl());
         $this->assertNull($span->getAttributes()->get(ServerAttributes::SERVER_ADDRESS));
         $this->assertNull($span->getAttributes()->get(ServerAttributes::SERVER_PORT));
 
         /** @var \OpenTelemetry\SDK\Logs\ReadWriteLogRecord $logRecord */
         $logRecord = $this->storage[0];
         $this->assertSame('Log info', $logRecord->getBody());
+        $this->assertSame('https://opentelemetry.io/schemas/1.45.0', $logRecord->getInstrumentationScope()->getSchemaUrl());
         $this->assertSame('info', $logRecord->getSeverityText());
         $this->assertSame(9, $logRecord->getSeverityNumber());
         $this->assertArrayHasKey('context', $logRecord->getAttributes()->toArray());

@@ -15,11 +15,14 @@ use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Context as Instrumenta
 use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\Contrib\Instrumentation\Laravel\HttpMethod;
 use OpenTelemetry\Contrib\Instrumentation\Laravel\LaravelInstrumentation;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
+use OpenTelemetry\SemConv\Version;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 
 class ClientRequestWatcher extends Watcher
@@ -66,13 +69,19 @@ class ClientRequestWatcher extends Watcher
             $processedUrl .= '?' . $parsedUrl->get('query', '');
         }
 
+        $method = $request->request->method();
+
         $span = $this->context
             ->tracerProvider
-            ->getTracer(LaravelInstrumentation::buildProviderName('http', 'client'))
-            ->spanBuilder($request->request->method())
+            ->getTracer(
+                LaravelInstrumentation::buildProviderName('http', 'client'),
+                schemaUrl: Version::VERSION_1_45_0->url(),
+            )
+            ->spanBuilder(HttpMethod::forSpanName($method))
             ->setSpanKind(SpanKind::KIND_CLIENT)
             ->setAttributes([
-                HttpAttributes::HTTP_REQUEST_METHOD => $request->request->method(),
+                HttpAttributes::HTTP_REQUEST_METHOD => HttpMethod::normalize($method),
+                HttpAttributes::HTTP_REQUEST_METHOD_ORIGINAL => HttpMethod::original($method),
                 UrlAttributes::URL_FULL => $processedUrl,
                 UrlAttributes::URL_PATH => $parsedUrl['path'] ?? null,
                 UrlAttributes::URL_SCHEME => $parsedUrl['scheme'] ?? null,
@@ -94,6 +103,7 @@ class ClientRequestWatcher extends Watcher
         }
 
         $span->setStatus(StatusCode::STATUS_ERROR, 'Connection failed');
+        $span->setAttribute(ErrorAttributes::ERROR_TYPE, $this->connectionErrorType($request));
         $span->end();
 
         unset($this->spans[$requestHash]);
@@ -120,6 +130,16 @@ class ClientRequestWatcher extends Watcher
         unset($this->spans[$requestHash]);
     }
 
+    /**
+     * Laravel 10 does not put the exception on the event.
+     */
+    private function connectionErrorType(ConnectionFailed $event): string
+    {
+        $exception = get_object_vars($event)['exception'] ?? null;
+
+        return $exception instanceof \Throwable ? $exception::class : ErrorAttributes::ERROR_TYPE_VALUE_OTHER;
+    }
+
     private function createRequestComparisonHash(Request $request): string
     {
         return sha1($request->method() . '|' . $request->url() . '|' . $request->body());
@@ -141,5 +161,6 @@ class ClientRequestWatcher extends Watcher
             StatusCode::STATUS_ERROR,
             HttpResponse::$statusTexts[$response->status()] ?? (string) $response->status()
         );
+        $span->setAttribute(ErrorAttributes::ERROR_TYPE, (string) $response->status());
     }
 }

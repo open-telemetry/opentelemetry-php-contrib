@@ -19,12 +19,14 @@ use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\Propagation\TextMapPropagatorInterface;
 use OpenTelemetry\Contrib\Instrumentation\Laravel\Hooks\Hook;
 use OpenTelemetry\Contrib\Instrumentation\Laravel\Hooks\PostHookTrait;
+use OpenTelemetry\Contrib\Instrumentation\Laravel\HttpMethod;
 use OpenTelemetry\Contrib\Instrumentation\Laravel\LaravelConfiguration;
 use OpenTelemetry\Contrib\Instrumentation\Laravel\LaravelInstrumentation;
 use OpenTelemetry\Contrib\Instrumentation\Laravel\Propagators\HeadersPropagator;
 use OpenTelemetry\Contrib\Instrumentation\Laravel\Propagators\ResponsePropagationSetter;
 use OpenTelemetry\SemConv\Attributes\ClientAttributes;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
@@ -48,7 +50,7 @@ class Kernel implements Hook
     ): void {
         $tracer = $context->tracerProvider->getTracer(
             LaravelInstrumentation::buildProviderName('http', 'kernel'),
-            schemaUrl: Version::VERSION_1_24_0->url(),
+            schemaUrl: Version::VERSION_1_45_0->url(),
         );
 
         $this->hookHandle($hookManager, $tracer, $context->propagator);
@@ -68,7 +70,7 @@ class Kernel implements Hook
                 $method = $request ? $this->httpMethod($request) : 'unknown';
                 /** @psalm-suppress ArgumentTypeCoercion */
                 $builder = $tracer
-                    ->spanBuilder($method)
+                    ->spanBuilder(HttpMethod::forSpanName($method))
                     ->setSpanKind(SpanKind::KIND_SERVER)
                     ->setAttribute(CodeAttributes::CODE_FUNCTION_NAME, sprintf('%s::%s', $class, $function))
                     ->setAttribute(CodeAttributes::CODE_FILE_PATH, $filename)
@@ -80,11 +82,13 @@ class Kernel implements Hook
                     $builder = $builder
                         ->setParent($parent)
                         ->setAttribute(UrlAttributes::URL_FULL, $this->httpFullUrl($request))
-                        ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $method)
+                        ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, HttpMethod::normalize($method))
+                        ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD_ORIGINAL, $method === 'unknown' ? null : HttpMethod::original($method))
                         ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, $request->header('Content-Length'))
                         ->setAttribute(UrlAttributes::URL_SCHEME, $request->getScheme())
-                        ->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, $request->getProtocolVersion())
+                        ->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, $this->httpProtocolVersion($request))
                         ->setAttribute(NetworkAttributes::NETWORK_PEER_ADDRESS, $request->server('REMOTE_ADDR'))
+                        ->setAttribute(NetworkAttributes::NETWORK_PEER_PORT, $this->httpPeerPort($request))
                         ->setAttribute(UrlAttributes::URL_PATH, $this->httpPath($request))
                         ->setAttribute(ServerAttributes::SERVER_ADDRESS, $this->httpHostName($request))
                         ->setAttribute(ServerAttributes::SERVER_PORT, $request->getPort())
@@ -116,13 +120,14 @@ class Kernel implements Hook
                 $route = $request?->route();
 
                 if ($request && $route instanceof Route) {
-                    $span->updateName($this->httpMethod($request) . ' /' . ltrim($route->uri, '/'));
+                    $span->updateName(HttpMethod::forSpanName($this->httpMethod($request)) . ' /' . ltrim($route->uri, '/'));
                     $span->setAttribute(HttpAttributes::HTTP_ROUTE, $route->uri);
                 }
 
                 if ($response) {
                     if ($response->getStatusCode() >= 500) {
                         $span->setStatus(StatusCode::STATUS_ERROR);
+                        $span->setAttribute(ErrorAttributes::ERROR_TYPE, (string) $response->getStatusCode());
                     }
                     $span->setAttribute(HttpAttributes::HTTP_RESPONSE_STATUS_CODE, $response->getStatusCode());
                     $span->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, $response->getProtocolVersion());
@@ -136,6 +141,26 @@ class Kernel implements Hook
                 $this->endSpan($exception);
             }
         );
+    }
+
+    /**
+     * Returns the version without the protocol name: `1.1` for `HTTP/1.1`.
+     */
+    private function httpProtocolVersion(Request $request): ?string
+    {
+        $protocol = $request->getProtocolVersion();
+        if ($protocol === null) {
+            return null;
+        }
+
+        return str_starts_with($protocol, 'HTTP/') ? substr($protocol, 5) : $protocol;
+    }
+
+    private function httpPeerPort(Request $request): ?int
+    {
+        $port = $request->server('REMOTE_PORT');
+
+        return is_numeric($port) ? (int) $port : null;
     }
 
     private function httpPath(Request $request): string

@@ -30,6 +30,7 @@ class ClientTest extends TestCase
         self::assertEquals('GET', $span->getName());
         self::assertEquals('missing.opentelemetry.io', $span->getAttributes()->get(UrlAttributes::URL_PATH));
         self::assertEquals(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
+        self::assertSame('404', $span->getAttributes()->get('error.type'));
 
         $response = Http::post('ok.opentelemetry.io/foo?param=bar');
         $span = $this->storage[1];
@@ -37,6 +38,7 @@ class ClientTest extends TestCase
         self::assertEquals('POST', $span->getName());
         self::assertEquals('ok.opentelemetry.io/foo', $span->getAttributes()->get(UrlAttributes::URL_PATH));
         self::assertEquals(StatusCode::STATUS_UNSET, $span->getStatus()->getCode());
+        self::assertFalse($span->getAttributes()->has('error.type'));
 
         $response = Http::get('redirect.opentelemetry.io');
         $span = $this->storage[2];
@@ -59,5 +61,7 @@ class ClientTest extends TestCase
         self::assertEquals('PATCH', $span->getName());
         self::assertEquals('http://fail', $span->getAttributes()->get(UrlAttributes::URL_FULL));
         self::assertEquals(StatusData::create(StatusCode::STATUS_ERROR, 'Connection failed'), $span->getStatus());
+        // The exception's class, or `_OTHER` on Laravel 10, where the event does not carry the exception.
+        self::assertNotEmpty($span->getAttributes()->get('error.type'));
     }
 }

@@ -43,7 +43,7 @@ class Command implements Hook
                 /** @psalm-suppress ArgumentTypeCoercion */
                 $builder = $tracerProvider->getTracer(
                     LaravelInstrumentation::buildProviderName('console', 'command'),
-                    schemaUrl: Version::VERSION_1_24_0->url(),
+                    schemaUrl: Version::VERSION_1_45_0->url(),
                 )->spanBuilder(sprintf('Command %s', $command->getName() ?: 'unknown'))
                     ->setAttribute(CodeAttributes::CODE_FUNCTION_NAME, sprintf('%s::%s', $class, $function))
                     ->setAttribute(CodeAttributes::CODE_FILE_PATH, $filename)
