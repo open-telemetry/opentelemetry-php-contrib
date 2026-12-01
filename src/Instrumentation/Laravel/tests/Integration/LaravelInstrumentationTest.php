@@ -21,6 +21,7 @@ use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 /** @psalm-suppress UnusedClass */
 class LaravelInstrumentationTest extends TestCase
 {
+    #[\Override]
     protected function getEnvironmentSetUp($app)
     {
         // Setup default database to use sqlite :memory:
@@ -44,6 +45,7 @@ class LaravelInstrumentationTest extends TestCase
         $this->assertSame('GET /', $span->getName());
 
         $response = Http::fake()->get('https://opentelemetry.io');
+        /** @psalm-suppress PossiblyUndefinedMethod */
         $this->assertEquals(200, $response->status());
         $span = $this->storage[1];
         $this->assertSame('GET', $span->getName());
@@ -190,6 +192,7 @@ class LaravelInstrumentationTest extends TestCase
         $request = Request::create('/');
         $request->headers->set('HOST', 'evil host!.example.com');
 
+        /** @psalm-suppress PossiblyNullReference */
         $response = $this->app->make(HttpKernel::class)->handle($request);
 
         $this->assertSame(200, $response->getStatusCode());

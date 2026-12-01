@@ -18,6 +18,8 @@ upgraders can check them in one place.
 
 ### Fixed
 
+- Query and Redis spans no longer throw a `TypeError` when Laravel reports an event without a duration. The span
+  then starts when the event is received.
 - Queue hooks no longer fail with `Undefined constant MessagingIncubatingAttributes::MESSAGING_SYSTEM` when
   `open-telemetry/sem-conv` 1.45 is installed, so queue spans are recorded again ([#772]).
 
