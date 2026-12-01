@@ -6,6 +6,10 @@ upgraders can check them in one place.
 
 ## Unreleased
 
+### Breaking changes
+
+- Requires `tbachert/spi` 1.0.5. Before, the instrumentation registered nothing when it was not installed.
+
 ## 1.11.0 - 2026-11-28
 
 ### Breaking changes
