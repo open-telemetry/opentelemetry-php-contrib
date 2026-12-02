@@ -6,6 +6,11 @@ upgraders can check them in one place.
 
 ## Unreleased
 
+### Breaking changes
+
+- Requires `tbachert/spi` 1.0.5. Before, the instrumentation registered nothing when it was not installed
+  ([#780]).
+
 ## 1.11.0 - 2026-11-28
 
 ### Breaking changes
@@ -27,3 +32,4 @@ See the [GitHub releases](https://github.com/opentelemetry-php/contrib-auto-lara
 
 [#772]: https://github.com/open-telemetry/opentelemetry-php-contrib/pull/772
 [#775]: https://github.com/open-telemetry/opentelemetry-php-contrib/pull/775
+[#780]: https://github.com/open-telemetry/opentelemetry-php-contrib/pull/780
