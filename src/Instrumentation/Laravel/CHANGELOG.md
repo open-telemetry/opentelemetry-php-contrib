@@ -6,6 +6,11 @@ upgraders can check them in one place.
 
 ## Unreleased
 
+### Fixed
+
+- Query and Redis spans no longer throw a `TypeError` when Laravel reports an event without a duration. The span
+  then starts when the event is received ([#779]).
+
 ## 1.11.0 - 2026-11-28
 
 ### Breaking changes
@@ -27,3 +32,4 @@ See the [GitHub releases](https://github.com/opentelemetry-php/contrib-auto-lara
 
 [#772]: https://github.com/open-telemetry/opentelemetry-php-contrib/pull/772
 [#775]: https://github.com/open-telemetry/opentelemetry-php-contrib/pull/775
+[#779]: https://github.com/open-telemetry/opentelemetry-php-contrib/pull/779
