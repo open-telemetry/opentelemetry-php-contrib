@@ -16,6 +16,6 @@ class MongoDBCollectionExtractorTest extends TestCase
 
     public function test_extract_collection_name_getMore(): void
     {
-        self::assertSame('coll', MongoDBCollectionExtractor::extract((object) ['getMore' => ['getMore' => 123, 'collection' => 'coll', 'batchSize' => 10], 'find' => 'coll2']));
+        self::assertSame('coll', MongoDBCollectionExtractor::extract((object) ['getMore' => 1957537904848325031, 'collection' => 'coll', 'batchSize' => 10]));
     }
 }
