@@ -49,18 +49,18 @@ final class Utils
      */
     public static function hexToDec(string $num) : string
     {
-        // hexdec() warns when the value overflows an int, so do not call it for numbers
-        // that can: 15 hex digits always fit in 63 bits.
-        if (strlen(ltrim($num, '0')) > 15) {
+        // The prefix is optional, and baseConvert() does not understand it.
+        if (stripos($num, '0x') === 0) {
+            $num = substr($num, 2);
+        }
+
+        // hexdec() warns when the value overflows an int, so only call it for numbers that
+        // always fit: 15 hex digits on 64-bit PHP, 7 on 32-bit PHP.
+        if (strlen(ltrim($num, '0')) > intdiv(PHP_INT_SIZE * 8 - 1, 4)) {
             return self::baseConvert($num, 16, 10);
         }
 
-        $dec = hexdec($num);
-        if (self::isBigNum($dec)) {
-            return self::baseConvert($num, 16, 10);
-        }
-
-        return (string) $dec;
+        return (string) hexdec($num);
     }
 
     /**
