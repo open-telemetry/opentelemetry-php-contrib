@@ -17,7 +17,6 @@
     </plugins>
     <issueHandlers>
         <ArgumentTypeCoercion errorLevel="suppress"/>
-        <CliOnlyCall errorLevel="suppress"/>
         <ImplementedReturnTypeMismatch errorLevel="suppress"/>
         <InvalidArgument errorLevel="suppress"/>
         <MissingOverrideAttribute errorLevel="suppress"/>

@@ -278,10 +278,7 @@ return [
 
     // Add any issue types (such as `'PhanUndeclaredMethod'`)
     // to this deny-list to inhibit them from being reported.
-    'suppress_issue_types' => [
-        // ReflectionProperty::setAccessible() is deprecated since PHP 8.5 and a no-op since 8.1.
-        'PhanDeprecatedFunctionInternal',
-    ],
+    'suppress_issue_types' => [],
 
     // A regular expression to match files to be excluded
     // from parsing and analysis and will not be read at all.

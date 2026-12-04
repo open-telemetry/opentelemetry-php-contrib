@@ -49,8 +49,13 @@ final class Utils
      */
     public static function hexToDec(string $num) : string
     {
-        // hexdec() warns when the value overflows an int; isBigNum() handles that case.
-        $dec = @hexdec($num);
+        // hexdec() warns when the value overflows an int, so do not call it for numbers
+        // that can: 15 hex digits always fit in 63 bits.
+        if (strlen(ltrim($num, '0')) > 15) {
+            return self::baseConvert($num, 16, 10);
+        }
+
+        $dec = hexdec($num);
         if (self::isBigNum($dec)) {
             return self::baseConvert($num, 16, 10);
         }
