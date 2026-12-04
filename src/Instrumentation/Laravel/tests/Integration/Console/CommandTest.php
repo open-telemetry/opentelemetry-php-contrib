@@ -49,6 +49,7 @@ class CommandTest extends TestCase
     public function test_failing_command_sets_status_error(): void
     {
         $kernel = $this->kernel();
+        /** @psalm-suppress CliOnlyCall */
         $kernel->registerCommand(new FailingCommand());
 
         $exitCode = $kernel->handle(

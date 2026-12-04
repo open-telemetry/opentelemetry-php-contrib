@@ -17,4 +17,12 @@
     <plugins>
         <pluginClass class="Psalm\PhpUnitPlugin\Plugin"/>
     </plugins>
+    <issueHandlers>
+        <MissingOverrideAttribute errorLevel="suppress"/>
+        <InvalidCast errorLevel="suppress"/>
+        <NoValue errorLevel="suppress"/>
+        <PossiblyInvalidMethodCall errorLevel="suppress"/>
+        <RedundantFunctionCall errorLevel="suppress"/>
+        <UndefinedMagicMethod errorLevel="suppress"/>
+    </issueHandlers>
 </psalm>

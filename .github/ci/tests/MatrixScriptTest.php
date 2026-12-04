@@ -23,7 +23,7 @@ final class MatrixScriptTest extends TestCase
         [$status, $stdout, $stderr] = $this->runMatrix('--project', 'Symfony');
 
         $this->assertSame([0, ''], [$status, $stderr]);
-        $this->assertSame(['PHP 8.4', 'PHP 8.5'], array_column(json_decode($stdout, true), 'name'));
+        $this->assertSame(['PHP 8.4', 'PHP 8.5', 'PHP 8.6'], array_column(json_decode($stdout, true), 'name'));
         $this->assertStringContainsString('"composer-requires":""', $stdout);
         $this->assertStringContainsString('"services":[]', $stdout);
     }
@@ -36,7 +36,7 @@ final class MatrixScriptTest extends TestCase
         [$status, $stdout] = $this->runMatrix('--project', 'Symfony');
 
         $this->assertSame(0, $status);
-        $this->assertCount(5, json_decode($stdout, true));
+        $this->assertCount(6, json_decode($stdout, true));
     }
 
     public function test_fails_for_one_projects_own_problems(): void

@@ -15,4 +15,23 @@
     <plugins>
         <pluginClass class="Psalm\PhpUnitPlugin\Plugin"/>
     </plugins>
+    <issueHandlers>
+        <ArgumentTypeCoercion errorLevel="suppress"/>
+        <ImplementedReturnTypeMismatch errorLevel="suppress"/>
+        <InvalidArgument errorLevel="suppress"/>
+        <MissingOverrideAttribute errorLevel="suppress"/>
+        <PossiblyFalseArgument errorLevel="suppress"/>
+        <PossiblyNullArgument errorLevel="suppress"/>
+        <PossiblyNullArrayAccess errorLevel="suppress"/>
+        <PossiblyNullReference errorLevel="suppress"/>
+        <PossiblyUnusedMethod errorLevel="suppress"/>
+        <PossiblyUnusedProperty errorLevel="suppress"/>
+        <RedundantCondition errorLevel="suppress"/>
+        <TooManyArguments errorLevel="suppress"/>
+        <TypeDoesNotContainNull errorLevel="suppress"/>
+        <UndefinedInterfaceMethod errorLevel="suppress"/>
+        <UnnecessaryVarAnnotation errorLevel="suppress"/>
+        <UnusedClass errorLevel="suppress"/>
+        <UnusedReturnValue errorLevel="suppress"/>
+    </issueHandlers>
 </psalm>

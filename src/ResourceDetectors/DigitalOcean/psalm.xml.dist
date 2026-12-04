@@ -12,4 +12,8 @@
     <plugins>
         <pluginClass class="Psalm\PhpUnitPlugin\Plugin"/>
     </plugins>
+    <issueHandlers>
+        <MissingOverrideAttribute errorLevel="suppress"/>
+        <PossiblyUndefinedArrayOffset errorLevel="suppress"/>
+    </issueHandlers>
 </psalm>

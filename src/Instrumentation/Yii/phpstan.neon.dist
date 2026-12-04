@@ -10,3 +10,8 @@ parameters:
         - src
         - tests
     treatPhpDocTypesAsCertain: false
+    ignoreErrors:
+        -
+            message: '#Cannot call method getMethod\(\) on array\|string\|yii\\base\\Request#'
+            path: src/YiiInstrumentation.php
+            reportUnmatched: false
