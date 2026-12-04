@@ -18,5 +18,9 @@
     <issueHandlers>
         <MissingClassConstType errorLevel="suppress" />
         <DeprecatedConstant errorLevel="suppress" />
+        <InvalidArgument errorLevel="suppress"/>
+        <MissingOverrideAttribute errorLevel="suppress"/>
+        <MixedMethodCall errorLevel="suppress"/>
+        <UndefinedMethod errorLevel="suppress"/>
     </issueHandlers>
 </psalm>

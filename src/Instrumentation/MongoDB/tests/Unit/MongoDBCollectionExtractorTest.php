@@ -7,7 +7,7 @@ namespace OpenTelemetry\Tests\Instrumentation\MongoDB\tests\Unit;
 use OpenTelemetry\Contrib\Instrumentation\MongoDB\MongoDBCollectionExtractor;
 use PHPUnit\Framework\TestCase;
 
-class MongoDBCollectionExtractorTest extends TestCase
+final class MongoDBCollectionExtractorTest extends TestCase
 {
     public function test_extract_collection_name(): void
     {

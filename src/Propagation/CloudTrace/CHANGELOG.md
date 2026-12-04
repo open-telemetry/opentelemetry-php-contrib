@@ -6,6 +6,10 @@ upgraders can check them in one place.
 
 ## Unreleased
 
+### Fixed
+
+- No longer triggers a PHP 8.6 warning when converting a hex trace ID larger than `PHP_INT_MAX` to decimal.
+
 ## 0.2.1 and earlier
 
 See the [GitHub releases](https://github.com/opentelemetry-php/contrib-propagator-cloudtrace/releases).

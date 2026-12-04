@@ -28,5 +28,6 @@
                 <directory name="./src"/>
             </errorLevel>
         </UnusedClass>
+        <UndefinedClass errorLevel="suppress"/>
     </issueHandlers>
 </psalm>

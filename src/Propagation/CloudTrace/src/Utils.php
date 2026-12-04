@@ -49,7 +49,8 @@ final class Utils
      */
     public static function hexToDec(string $num) : string
     {
-        $dec = hexdec($num);
+        // hexdec() warns when the value overflows an int; isBigNum() handles that case.
+        $dec = @hexdec($num);
         if (self::isBigNum($dec)) {
             return self::baseConvert($num, 16, 10);
         }
