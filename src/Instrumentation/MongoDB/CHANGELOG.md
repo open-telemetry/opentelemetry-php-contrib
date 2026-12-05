@@ -6,7 +6,7 @@ upgraders can check them in one place.
 
 ## Unreleased
 
-### Fixed
+### Breaking changes
 
 - `getMore` spans now record the collection, so they are named `MongoDB <collection>.getMore` and carry
   `db.collection.name` like the query that opened the cursor, instead of `MongoDB getMore` with no collection.
