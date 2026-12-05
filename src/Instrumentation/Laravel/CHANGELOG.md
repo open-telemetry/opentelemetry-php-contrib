@@ -15,6 +15,8 @@ upgraders can check them in one place.
 
 - Query and Redis spans no longer throw a `TypeError` when Laravel reports an event without a duration. The span
   then starts when the event is received ([#779]).
+- Query and Redis spans no longer start after they end. The start was calculated with floats, which cannot hold a
+  nanosecond timestamp exactly, so it could land up to 256 nanoseconds late ([#779]).
 
 ## 1.11.0 - 2026-11-28
 

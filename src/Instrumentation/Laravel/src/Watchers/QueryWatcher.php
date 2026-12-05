@@ -70,11 +70,18 @@ class QueryWatcher extends Watcher
     }
 
     /**
+     * The subtraction is done on integers. A nanosecond timestamp is too large for a float to hold exactly, so
+     * a float could round the start past the end.
+     *
      * @param float|null $queryTimeMs Laravel documents the time of the event as nullable
      */
     private function calculateQueryStartTime(int $nowInNs, ?float $queryTimeMs): int
     {
-        return (int) ((float) $nowInNs - (($queryTimeMs ?? 0.0) * 1E6));
+        if ($queryTimeMs === null) {
+            return $nowInNs;
+        }
+
+        return $nowInNs - max(0, (int) ($queryTimeMs * 1E6));
     }
 
     /**

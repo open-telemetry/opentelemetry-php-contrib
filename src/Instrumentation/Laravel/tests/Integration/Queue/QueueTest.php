@@ -189,7 +189,7 @@ class QueueTest extends TestCase
         $capturedPayload = null;
         /** @psalm-suppress PossiblyNullArrayAccess, PossiblyNullReference */
         $this->app['events']->listen(JobQueueing::class, function (JobQueueing $job) use (&$capturedPayload) {
-            $capturedPayload = json_decode($job->payload, true, JSON_THROW_ON_ERROR);
+            $capturedPayload = json_decode($job->payload, true, 512, JSON_THROW_ON_ERROR);
         });
 
         $parentSpan = Globals::tracerProvider()
