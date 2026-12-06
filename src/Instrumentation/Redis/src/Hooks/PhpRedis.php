@@ -42,13 +42,11 @@ final class PhpRedis extends PhpRedisApi
             return null;
         }
 
-        $host = $client->getHost();
-        if ($host === '') {
-            return null;
-        }
-
+        // Not a string until the client is connected, whatever the extension's stubs say.
+        /** @psalm-suppress RedundantCast */
+        $host = (string) $client->getHost();
         $isSocket = str_starts_with($host, '/') || str_starts_with($host, 'unix:');
 
-        return new Endpoint($host, $isSocket ? null : $client->getPort(), (string) $client->getDbNum());
+        return $host === '' ? null : new Endpoint($host, $isSocket ? null : $client->getPort(), (string) $client->getDbNum());
     }
 }

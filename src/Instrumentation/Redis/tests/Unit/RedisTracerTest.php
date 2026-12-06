@@ -158,6 +158,13 @@ final class RedisTracerTest extends TestCase
         $this->assertSame('outer.example.com', $span->getAttributes()->get('server.address'));
     }
 
+    public function test_ending_what_was_not_started_does_nothing(): void
+    {
+        $this->tracer()->end(null);
+
+        $this->assertCount(0, $this->spanStorage);
+    }
+
     public function test_a_command_after_another_is_reported(): void
     {
         $tracer = $this->tracer();

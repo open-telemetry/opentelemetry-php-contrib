@@ -1,0 +1,84 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Unit\Hooks;
+
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\Contrib\Instrumentation\Redis\Configuration\RedisConfiguration;
+use OpenTelemetry\Contrib\Instrumentation\Redis\Hooks\PhpRedis;
+use OpenTelemetry\Contrib\Instrumentation\Redis\RedisTracer;
+use OpenTelemetry\SDK\Trace\ImmutableSpan;
+use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\RecordingHookManager;
+use OpenTelemetry\TestUtils\TestState;
+use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+use PHPUnit\Framework\TestCase;
+use Redis;
+use stdClass;
+
+/**
+ * What the phpredis hook registers, and what it does without a connection. The integration tests cover the rest.
+ */
+#[RequiresPhpExtension('redis')]
+final class PhpRedisTest extends TestCase
+{
+    use TestState;
+
+    private RecordingHookManager $hooks;
+
+    protected function setUp(): void
+    {
+        $this->hooks = new RecordingHookManager();
+
+        $configuration = new RedisConfiguration();
+        (new PhpRedis())->instrument(
+            $configuration,
+            $this->hooks,
+            new RedisTracer(Globals::tracerProvider()->getTracer('test'), $configuration),
+        );
+    }
+
+    public function test_it_hooks_the_commands_of_the_extension(): void
+    {
+        foreach (['get', 'set', 'hGetAll', 'rawcommand', 'exec', 'discard'] as $command) {
+            $this->assertTrue($this->hooks->has(Redis::class . '::' . $command), $command);
+        }
+        foreach (['connect', 'getHost', 'getMode', 'multi', 'pipeline', 'subscribe', '_prefix', '__construct'] as $other) {
+            $this->assertFalse($this->hooks->has(Redis::class . '::' . $other), $other);
+        }
+    }
+
+    public function test_a_client_that_is_not_connected_has_no_endpoint(): void
+    {
+        $redis = new Redis();
+
+        $this->hooks->pre(Redis::class . '::get', $redis, ['key']);
+        $this->hooks->post(Redis::class . '::get', $redis, ['key']);
+
+        $span = $this->span();
+        $this->assertSame('GET', $span->getName());
+        $this->assertFalse($span->getAttributes()->has('server.address'));
+        $this->assertFalse($span->getAttributes()->has('db.namespace'));
+    }
+
+    public function test_something_that_is_not_the_client_has_no_endpoint(): void
+    {
+        $other = new stdClass();
+
+        $this->hooks->pre(Redis::class . '::get', $other, ['key']);
+        $this->hooks->post(Redis::class . '::get', $other, ['key']);
+
+        $span = $this->span();
+        $this->assertSame('GET', $span->getName());
+        $this->assertFalse($span->getAttributes()->has('server.address'));
+    }
+
+    private function span(): ImmutableSpan
+    {
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->spanStorage[0];
+        $this->assertInstanceOf(ImmutableSpan::class, $span);
+
+        return $span;
+    }
+}

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace OpenTelemetry\Contrib\Instrumentation\Redis\Hooks;
 
 use function is_int;
-use function is_string;
 use Nevay\SPI\ServiceProviderDependency\ExtensionDependency;
 use OpenTelemetry\Contrib\Instrumentation\Redis\Endpoint;
 use Relay\Relay as RelayClient;
@@ -88,15 +87,11 @@ final class Relay extends PhpRedisApi
             return null;
         }
 
-        $host = $client->getHost();
-        if (!is_string($host) || $host === '') {
-            return null;
-        }
-
+        $host = (string) $client->getHost();
         $isSocket = str_starts_with($host, '/') || str_starts_with($host, 'unix:');
         $port = $isSocket ? null : $client->getPort();
         $database = $client->getDbNum();
 
-        return new Endpoint($host, is_int($port) ? $port : null, is_int($database) ? (string) $database : null);
+        return $host === '' ? null : new Endpoint($host, is_int($port) ? $port : null, is_int($database) ? (string) $database : null);
     }
 }
