@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace OpenTelemetry\Contrib\Instrumentation\Redis\Hooks;
 
 use function array_slice;
-use function extension_loaded;
 use function in_array;
 use function is_string;
+use Nevay\SPI\ServiceProviderDependency\ExtensionDependency;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\HookManagerInterface;
 use OpenTelemetry\Context\ContextStorageScopeInterface;
 use OpenTelemetry\Contrib\Instrumentation\Redis\Batch;
@@ -32,7 +32,10 @@ use WeakMap;
  *
  * After `multi()` or `pipeline()`, a command method only queues its command, and `exec()` sends
  * them. Those commands are reported as one batch, on `exec()`.
+ *
+ * SPI only loads this hook when the extension is installed.
  */
+#[ExtensionDependency('redis', '^5.3 || ^6.0')]
 final class PhpRedis implements Hook
 {
     /**
@@ -83,10 +86,6 @@ final class PhpRedis implements Hook
         HookManagerInterface $hookManager,
         RedisTracer $tracer,
     ): void {
-        if (!extension_loaded('redis')) {
-            return;
-        }
-
         /** @psalm-suppress UnusedClosureParam */
         $postHook = function (Redis $redis, array $params, mixed $result, ?Throwable $exception) use ($tracer): void {
             $running = $this->running[$redis] ?? null;

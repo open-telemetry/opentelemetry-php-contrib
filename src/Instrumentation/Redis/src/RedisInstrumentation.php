@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OpenTelemetry\Contrib\Instrumentation\Redis;
 
 use Nevay\SPI\ServiceLoader;
+use Nevay\SPI\ServiceProviderDependency\ExtensionDependency;
 use OpenTelemetry\API\Configuration\ConfigProperties;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Context;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\HookManagerInterface;
@@ -13,6 +14,7 @@ use OpenTelemetry\Contrib\Instrumentation\Redis\Configuration\RedisConfiguration
 use OpenTelemetry\Contrib\Instrumentation\Redis\Hooks\Hook;
 use OpenTelemetry\SemConv\Version;
 
+#[ExtensionDependency('opentelemetry', '^1.0')]
 final class RedisInstrumentation implements Instrumentation
 {
     public const NAME = 'io.opentelemetry.contrib.php.redis';

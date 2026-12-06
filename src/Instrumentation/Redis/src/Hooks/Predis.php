@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Contrib\Instrumentation\Redis\Hooks;
 
+use Nevay\SPI\ServiceProviderDependency\PackageDependency;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\HookManagerInterface;
 use OpenTelemetry\Context\ContextStorageScopeInterface;
 use OpenTelemetry\Contrib\Instrumentation\Redis\Batch;
@@ -26,7 +27,10 @@ use WeakMap;
  * Every command a client sends goes through `Client::executeCommand()`, so one hook covers them
  * all. A pipeline writes its commands to the connection itself, in `executePipeline()`, and is
  * reported as one batch.
+ *
+ * SPI only loads this hook when Predis is installed.
  */
+#[PackageDependency('predis/predis', '^2.2 || ^3.0')]
 final class Predis implements Hook
 {
     /** @var WeakMap<object, ContextStorageScopeInterface> */
