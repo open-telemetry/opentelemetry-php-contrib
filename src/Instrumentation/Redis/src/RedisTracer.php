@@ -1,0 +1,110 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OpenTelemetry\Contrib\Instrumentation\Redis;
+
+use function explode;
+use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\API\Trace\TracerInterface;
+use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ContextStorageScopeInterface;
+use OpenTelemetry\Contrib\Instrumentation\Redis\Configuration\RedisConfiguration;
+use OpenTelemetry\SemConv\Attributes\CodeAttributes;
+use OpenTelemetry\SemConv\Attributes\DbAttributes;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
+use OpenTelemetry\SemConv\Attributes\ServerAttributes;
+use OpenTelemetry\SemConv\Incubating\Attributes\DbIncubatingAttributes;
+use function preg_match;
+use function preg_replace;
+use Throwable;
+
+/**
+ * Records Redis operations as spans that follow the Redis semantic conventions.
+ *
+ * Every client's hook reports through this class, so every client produces the same telemetry. A
+ * hook describes what the client does, with an {@see Operation} and an {@see Endpoint}, and leaves
+ * the span name, kind and attributes to this class.
+ *
+ * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/db/redis.md
+ */
+final class RedisTracer
+{
+    private const DEFAULT_PORT = 6379;
+
+    public function __construct(
+        private readonly TracerInterface $tracer,
+        private readonly RedisConfiguration $configuration,
+    ) {
+    }
+
+    /**
+     * Starts a span for the operation and makes it the current one. Pass the scope it returns to
+     * {@see self::end()} when the operation is over.
+     *
+     * @param string|null $function the client method that was called, as `Class::method`
+     */
+    public function start(
+        Operation $operation,
+        ?Endpoint $endpoint = null,
+        ?string $function = null,
+        ?string $filename = null,
+        ?int $lineno = null,
+    ): ContextStorageScopeInterface {
+        $parent = Context::getCurrent();
+        $address = $endpoint?->address;
+        $port = $endpoint?->port;
+
+        $span = $this->tracer
+            ->spanBuilder($operation->name())
+            ->setParent($parent)
+            ->setSpanKind(SpanKind::KIND_CLIENT)
+            ->setAttribute(DbAttributes::DB_SYSTEM_NAME, DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_REDIS)
+            ->setAttribute(DbAttributes::DB_OPERATION_NAME, $operation->name())
+            ->setAttribute(DbAttributes::DB_OPERATION_BATCH_SIZE, $operation->batchSize())
+            ->setAttribute(DbAttributes::DB_STORED_PROCEDURE_NAME, $operation->storedProcedureName())
+            ->setAttribute(DbAttributes::DB_QUERY_TEXT, $this->configuration->captureQueryText ? $operation->queryText() : null)
+            ->setAttribute(DbAttributes::DB_NAMESPACE, $endpoint?->database)
+            ->setAttribute(ServerAttributes::SERVER_ADDRESS, $address)
+            // The conventions ask for the port only when it is not the default one.
+            ->setAttribute(ServerAttributes::SERVER_PORT, $address !== null && $port !== self::DEFAULT_PORT ? $port : null)
+            ->setAttribute(CodeAttributes::CODE_FUNCTION_NAME, $function)
+            ->setAttribute(CodeAttributes::CODE_FILE_PATH, $filename)
+            ->setAttribute(CodeAttributes::CODE_LINE_NUMBER, $lineno)
+            ->startSpan();
+
+        return Context::storage()->attach($span->storeInContext($parent));
+    }
+
+    /**
+     * Ends the span that {@see self::start()} started.
+     *
+     * @param Throwable|null $exception the exception the client threw, if it threw one
+     * @param string|null $error the error Redis replied with, such as `WRONGTYPE Operation against a key ...`,
+     *        for a client that reports it without throwing
+     */
+    public function end(ContextStorageScopeInterface $scope, ?Throwable $exception = null, ?string $error = null): void
+    {
+        $scope->detach();
+        $span = Span::fromContext($scope->context());
+
+        $error ??= $exception?->getMessage();
+        if ($exception !== null || $error !== null) {
+            // Redis starts an error reply with a prefix in upper case, which is its status code.
+            $word = $error === null ? '' : explode(' ', $error, 2)[0];
+            $prefix = preg_match('/^[A-Z][A-Z0-9_]*$/', $word) === 1 ? $word : null;
+
+            if ($exception !== null) {
+                $span->recordException($exception);
+            }
+            $span->setAttribute(DbAttributes::DB_RESPONSE_STATUS_CODE, $prefix);
+            $span->setAttribute(ErrorAttributes::ERROR_TYPE, $exception !== null ? $exception::class : ($prefix ?? ErrorAttributes::ERROR_TYPE_VALUE_OTHER));
+            // Redis quotes the input it rejects, as in "unknown command 'x'", and that input can be a value.
+            $span->setStatus(StatusCode::STATUS_ERROR, preg_replace(['/\'[^\']*\'/', '/`[^`]*`/'], ["'?'", '`?`'], $error ?? '') ?? '');
+        }
+
+        $span->end();
+    }
+}

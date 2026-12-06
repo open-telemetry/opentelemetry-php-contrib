@@ -1,0 +1,65 @@
+{
+  "name": "open-telemetry/opentelemetry-auto-redis",
+  "description": "OpenTelemetry auto-instrumentation for Redis clients (ext-redis, Predis).",
+  "keywords": ["opentelemetry", "otel", "open-telemetry", "tracing", "redis", "phpredis", "predis", "instrumentation"],
+  "type": "library",
+  "homepage": "https://opentelemetry.io/docs/languages/php/",
+  "readme": "./README.md",
+  "license": "Apache-2.0",
+  "minimum-stability": "dev",
+  "prefer-stable": true,
+  "require": {
+    "php": "^8.2",
+    "open-telemetry/api": "^1.10",
+    "open-telemetry/sem-conv": "^1.45",
+    "tbachert/spi": "^1.0.5"
+  },
+  "autoload": {
+    "psr-4": {
+      "OpenTelemetry\\Contrib\\Instrumentation\\Redis\\": "src/"
+    },
+    "files": [
+      "_register.php"
+    ]
+  },
+  "require-dev": {
+    "friendsofphp/php-cs-fixer": "^3",
+    "open-telemetry/sdk": "^1.0",
+    "open-telemetry/sdk-configuration": "^0.10",
+    "open-telemetry/test-utils": "^0.3",
+    "phan/phan": "^6.0",
+    "phpstan/phpstan": "^2.2",
+    "phpstan/phpstan-phpunit": "^2.0",
+    "phpunit/phpunit": "^10.5 || ^11 || ^12 || ^13",
+    "predis/predis": "^2.2 || ^3.0",
+    "psalm/plugin-phpunit": "^0.19.2",
+    "vimeo/psalm": "^6.10.0"
+  },
+  "autoload-dev": {
+    "psr-4": {
+      "OpenTelemetry\\Tests\\Contrib\\Instrumentation\\Redis\\": "tests/"
+    }
+  },
+  "suggest": {
+    "ext-opentelemetry": "Required to provide auto-instrumentation hooks.",
+    "ext-redis": "To instrument the phpredis extension.",
+    "predis/predis": "To instrument the Predis client."
+  },
+  "extra": {
+    "spi-config": {
+      "autoload-files": true
+    },
+    "ci": {
+      "additional-extensions": ["redis"],
+      "services": ["redis"]
+    }
+  },
+  "config": {
+    "lock": false,
+    "sort-packages": true,
+    "allow-plugins": {
+      "php-http/discovery": false,
+      "tbachert/spi": true
+    }
+  }
+}
