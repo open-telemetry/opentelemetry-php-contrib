@@ -95,6 +95,12 @@ instrumentation/development:
       capture_query_text: true
 ```
 
+## A client built on another
+
+One client can use another for its connection, as Predis does with Relay. Both clients' hooks then see the same
+command. Only the outer client's span is created: a command that starts while another is being reported is not
+reported again.
+
 ## Other frameworks' Redis spans
 
 The Laravel instrumentation also creates a span for each Redis command Laravel sends. With both packages
@@ -111,3 +117,6 @@ ServiceLoader::register(Hook::class, MyClientHook::class);
 
 The hook describes each call as a `Command` or a `Batch`, with the `Endpoint` it goes to, and hands it to the
 `RedisTracer` it is given. The tracer builds the span, so the new client's telemetry matches the others'.
+
+`RedisTracer::start()` returns null when a client built on this one is already reporting the command. Pass what it
+returns to `RedisTracer::end()` either way.

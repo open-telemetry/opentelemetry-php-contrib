@@ -142,6 +142,36 @@ final class RedisTracerTest extends TestCase
         $this->assertSame('redis.example.com', $this->span()->getAttributes()->get('server.address'));
     }
 
+    public function test_a_command_inside_another_is_not_reported_again(): void
+    {
+        $tracer = $this->tracer();
+
+        // A client built on another: both hooks see the command, and the outer one is kept.
+        $outer = $tracer->start(new Command('get', ['key']), new Endpoint('outer.example.com'));
+        $inner = $tracer->start(new Command('rawcommand', ['get', 'key']), new Endpoint('inner.example.com'));
+        $this->assertNotNull($outer);
+        $this->assertNull($inner);
+        $tracer->end($outer);
+
+        $span = $this->span();
+        $this->assertSame('GET', $span->getName());
+        $this->assertSame('outer.example.com', $span->getAttributes()->get('server.address'));
+    }
+
+    public function test_a_command_after_another_is_reported(): void
+    {
+        $tracer = $this->tracer();
+
+        $first = $tracer->start(new Command('get', ['a']));
+        $this->assertNotNull($first);
+        $tracer->end($first);
+        $second = $tracer->start(new Command('get', ['b']));
+        $this->assertNotNull($second);
+        $tracer->end($second);
+
+        $this->assertCount(2, $this->spanStorage);
+    }
+
     public function test_an_exception_with_an_error_reply(): void
     {
         $tracer = $this->tracer();

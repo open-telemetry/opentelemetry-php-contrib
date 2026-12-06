@@ -72,13 +72,16 @@ final class Predis implements Hook
                     return;
                 }
 
-                $this->scopes[$client] = $tracer->start(
+                $scope = $tracer->start(
                     new Command($command->getId(), $command->getArguments()),
                     self::endpoint($client->getConnection()),
                     $class . '::' . $function,
                     $filename,
                     $lineno,
                 );
+                if ($scope !== null) {
+                    $this->scopes[$client] = $scope;
+                }
             },
             postHook: $postHook,
         );
@@ -100,13 +103,16 @@ final class Predis implements Hook
                     }
                 }
 
-                $this->scopes[$pipeline] = $tracer->start(
+                $scope = $tracer->start(
                     new Batch(Batch::PIPELINE, $commands),
                     $connection instanceof ConnectionInterface ? self::endpoint($connection) : null,
                     $class . '::' . $function,
                     $filename,
                     $lineno,
                 );
+                if ($scope !== null) {
+                    $this->scopes[$pipeline] = $scope;
+                }
             },
             postHook: $postHook,
         );

@@ -14,6 +14,9 @@ use OpenTelemetry\Contrib\Instrumentation\Redis\RedisTracer;
  * Implementations are loaded through SPI. To cover a client this package does not, implement this
  * interface and register the class for it with `ServiceLoader::register(Hook::class, ...)`. Report
  * every operation through the {@see RedisTracer}, so that the client's telemetry matches the others'.
+ *
+ * {@see RedisTracer::start()} returns null when a client built on this one is already reporting the
+ * operation. Then there is nothing to end.
  */
 interface Hook
 {

@@ -10,6 +10,7 @@ use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\API\Trace\TracerInterface;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ContextKeyInterface;
 use OpenTelemetry\Context\ContextStorageScopeInterface;
 use OpenTelemetry\Contrib\Instrumentation\Redis\Configuration\RedisConfiguration;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
@@ -44,6 +45,10 @@ final class RedisTracer
      * Starts a span for the operation and makes it the current one. Pass the scope it returns to
      * {@see self::end()} when the operation is over.
      *
+     * Returns null, and starts nothing, when an operation is already being reported. One client can
+     * be built on another, as Predis is when it uses Relay for its connection, and then both
+     * clients' hooks see the same command. The outer client's span is the one that is kept.
+     *
      * @param string|null $function the client method that was called, as `Class::method`
      */
     public function start(
@@ -52,8 +57,12 @@ final class RedisTracer
         ?string $function = null,
         ?string $filename = null,
         ?int $lineno = null,
-    ): ContextStorageScopeInterface {
+    ): ?ContextStorageScopeInterface {
         $parent = Context::getCurrent();
+        if ($parent->get(self::inOperation()) === true) {
+            return null;
+        }
+
         $address = $endpoint?->address;
         $port = $endpoint?->port;
 
@@ -75,18 +84,36 @@ final class RedisTracer
             ->setAttribute(CodeAttributes::CODE_LINE_NUMBER, $lineno)
             ->startSpan();
 
-        return Context::storage()->attach($span->storeInContext($parent));
+        return Context::storage()->attach($span->storeInContext($parent)->with(self::inOperation(), true));
     }
 
     /**
-     * Ends the span that {@see self::start()} started.
+     * Marks the context of an operation that is being reported.
+     *
+     * @return ContextKeyInterface<bool>
+     */
+    private static function inOperation(): ContextKeyInterface
+    {
+        /** @var ContextKeyInterface<bool>|null $key */
+        static $key = null;
+
+        return $key ??= Context::createKey('opentelemetry-auto-redis-operation');
+    }
+
+    /**
+     * Ends the span that {@see self::start()} started. Does nothing for the null that start()
+     * returns when it started none.
      *
      * @param Throwable|null $exception the exception the client threw, if it threw one
      * @param string|null $error the error Redis replied with, such as `WRONGTYPE Operation against a key ...`,
      *        for a client that reports it without throwing
      */
-    public function end(ContextStorageScopeInterface $scope, ?Throwable $exception = null, ?string $error = null): void
+    public function end(?ContextStorageScopeInterface $scope, ?Throwable $exception = null, ?string $error = null): void
     {
+        if ($scope === null) {
+            return;
+        }
+
         $scope->detach();
         $span = Span::fromContext($scope->context());
 

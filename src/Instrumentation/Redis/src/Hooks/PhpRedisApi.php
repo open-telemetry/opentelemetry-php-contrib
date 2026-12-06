@@ -139,10 +139,11 @@ abstract class PhpRedisApi implements Hook
 
         /** @psalm-suppress UnusedClosureParam */
         $start = function (object $client, Batch|Command $operation, string $class, string $function, ?string $filename, ?int $lineno) use ($tracer): void {
-            $this->running[$client] = [
-                $tracer->start($operation, $this->read(fn (): ?Endpoint => $this->endpoint($client)), $class . '::' . $function, $filename, $lineno),
-                $this->read(fn (): ?string => $this->lastError($client)),
-            ];
+            $scope = $tracer->start($operation, $this->read(fn (): ?Endpoint => $this->endpoint($client)), $class . '::' . $function, $filename, $lineno);
+            // Null when a client built on this one is already reporting the operation.
+            if ($scope !== null) {
+                $this->running[$client] = [$scope, $this->read(fn (): ?string => $this->lastError($client))];
+            }
         };
 
         /** @psalm-suppress UnusedClosureParam */
