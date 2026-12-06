@@ -21,8 +21,10 @@ Creates a span for each command an application sends to Redis. One package cover
 |---|---|
 | [phpredis](https://github.com/phpredis/phpredis) (`ext-redis`), the `Redis` class | every command method |
 | [Predis](https://github.com/predis/predis) | `Client::executeCommand()` and pipelines |
+| [Relay](https://relay.so) (`ext-relay`), the `Relay\Relay` class | every command method |
 
-Each client is only instrumented when it is installed. `RedisCluster`, Relay and other clients are not covered yet.
+Each client is only instrumented when it is installed. `RedisCluster`, `Relay\Cluster` and other clients are not
+covered yet.
 
 ## Telemetry
 
@@ -48,7 +50,15 @@ A pipeline, or a `MULTI` transaction, is one span for the whole batch, not one p
 or `MULTI`, followed by the command when every command in it is the same, such as `PIPELINE SET`. A batch of one
 command is reported as that command.
 
-With phpredis, the commands queued after `multi()` or `pipeline()` are reported when `exec()` sends them.
+With phpredis and Relay, the commands queued after `multi()` or `pipeline()` are reported when `exec()` sends them.
+
+### Relay
+
+Relay answers some reads from memory, without asking Redis. Those are reported like any other command, as the
+application cannot tell them apart either.
+
+The methods for a Redis module's commands are reported under the command's name: `ftSearch()` as `FT.SEARCH`,
+`jsonGet()` as `JSON.GET`.
 
 ### Sensitive data
 

@@ -1,7 +1,7 @@
 {
   "name": "open-telemetry/opentelemetry-auto-redis",
-  "description": "OpenTelemetry auto-instrumentation for Redis clients (ext-redis, Predis).",
-  "keywords": ["opentelemetry", "otel", "open-telemetry", "tracing", "redis", "phpredis", "predis", "instrumentation"],
+  "description": "OpenTelemetry auto-instrumentation for Redis clients (ext-redis, Predis, Relay).",
+  "keywords": ["opentelemetry", "otel", "open-telemetry", "tracing", "redis", "phpredis", "predis", "relay", "instrumentation"],
   "type": "library",
   "homepage": "https://opentelemetry.io/docs/languages/php/",
   "readme": "./README.md",
@@ -43,6 +43,7 @@
   "suggest": {
     "ext-opentelemetry": "Required to provide auto-instrumentation hooks.",
     "ext-redis": "To instrument the phpredis extension.",
+    "ext-relay": "To instrument the Relay extension.",
     "predis/predis": "To instrument the Predis client."
   },
   "extra": {
@@ -50,7 +51,7 @@
       "autoload-files": true
     },
     "ci": {
-      "additional-extensions": ["redis"],
+      "additional-extensions": ["redis", "relay"],
       "services": ["redis"]
     }
   },

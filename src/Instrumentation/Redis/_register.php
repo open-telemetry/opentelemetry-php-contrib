@@ -22,3 +22,4 @@ ServiceLoader::register(EnvComponentLoader::class, Configuration\ConfigEnv\Instr
 // One hook per Redis client. A package can add a client by registering its own Hooks\Hook.
 ServiceLoader::register(Hooks\Hook::class, Hooks\PhpRedis::class);
 ServiceLoader::register(Hooks\Hook::class, Hooks\Predis::class);
+ServiceLoader::register(Hooks\Hook::class, Hooks\Relay::class);
