@@ -50,7 +50,11 @@ final class PhpRedisTest extends TestCase
 
     public function test_a_client_that_is_not_connected_has_no_endpoint(): void
     {
-        $redis = new Redis();
+        // From 6.0 a new client has an address, the default one, and connects to it when it is
+        // asked for its host. Nothing listens on the port it is given here.
+        $redis = version_compare((string) phpversion('redis'), '6.0', '>=')
+            ? new Redis(['host' => '127.0.0.1', 'port' => 1])
+            : new Redis();
 
         $this->hooks->pre(Redis::class . '::get', $redis, ['key']);
         $this->hooks->post(Redis::class . '::get', $redis, ['key']);
