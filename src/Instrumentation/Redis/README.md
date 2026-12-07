@@ -52,6 +52,16 @@ command is reported as that command.
 
 With phpredis and Relay, the commands queued after `multi()` or `pipeline()` are reported when `exec()` sends them.
 
+### Errors
+
+A span is marked as failed when Redis replies with an error, whether the client throws it or returns it. A pipeline
+that Predis returns errors from is reported with the first of them.
+
+phpredis and Relay return `false` for an error, as they do for a key that does not exist, and keep the error until
+`clearLastError()` is called. So a command is reported as failed when the client's last error changed while it ran.
+A command that fails with the same error as the one before it is not: its span has no error. Clearing the error
+before each command would catch it, and would also change what `getLastError()` returns to the application.
+
 ### Relay
 
 Relay answers some reads from memory, without asking Redis. Those are reported like any other command, as the

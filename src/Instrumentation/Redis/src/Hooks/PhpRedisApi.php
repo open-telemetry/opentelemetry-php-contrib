@@ -172,9 +172,9 @@ abstract class PhpRedisApi implements Hook
                         : new Command($commandName, $params);
 
                     if ($this->currentMode($client) !== self::ATOMIC) {
-                        $queued = $this->queued[$client] ?? [];
-                        $queued[] = $command;
-                        $this->queued[$client] = $queued;
+                        // Appended in place: reading the queue out first would copy it for every command.
+                        $this->queued[$client] ??= [];
+                        $this->queued[$client][] = $command;
 
                         return;
                     }

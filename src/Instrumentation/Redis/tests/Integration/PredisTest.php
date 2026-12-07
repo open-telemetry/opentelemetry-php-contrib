@@ -92,6 +92,28 @@ final class PredisTest extends TestCase
         $this->assertSame('WRONGTYPE', $span->getAttributes()->get('error.type'));
     }
 
+    public function test_an_error_reply_returned_from_a_pipeline(): void
+    {
+        $client = new Client(
+            ['host' => getenv('REDIS_HOST') ?: 'localhost', 'port' => 6379, 'database' => 3],
+            ['exceptions' => false],
+        );
+        $client->set('text', 'not a number');
+        $this->spanStorage->exchangeArray([]);
+
+        $client->pipeline(function ($pipeline): void {
+            $pipeline->set('a', '1');
+            $pipeline->incr('text');
+        });
+
+        $span = $this->span(0);
+        $this->assertCount(1, $this->spanStorage);
+        $this->assertSame('PIPELINE', $span->getName());
+        $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
+        $this->assertSame('ERR', $span->getAttributes()->get('db.response.status_code'));
+        $this->assertSame('ERR', $span->getAttributes()->get('error.type'));
+    }
+
     private function span(int $index): ImmutableSpan
     {
         $span = $this->spanStorage[$index] ?? null;

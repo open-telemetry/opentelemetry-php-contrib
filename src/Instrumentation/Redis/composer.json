@@ -12,6 +12,7 @@
     "php": "^8.2",
     "open-telemetry/api": "^1.10",
     "open-telemetry/sem-conv": "^1.45",
+    "symfony/polyfill-mbstring": "^1.31",
     "tbachert/spi": "^1.0.5"
   },
   "autoload": {
@@ -41,6 +42,7 @@
     }
   },
   "suggest": {
+    "ext-mbstring": "For better performance than symfony/polyfill-mbstring",
     "ext-opentelemetry": "Required to provide auto-instrumentation hooks.",
     "ext-redis": "To instrument the phpredis extension.",
     "ext-relay": "To instrument the Relay extension.",

@@ -26,6 +26,8 @@ final class EndpointTest extends TestCase
         yield 'a socket' => ['/tmp/redis.sock', '/tmp/redis.sock'];
         yield 'a scheme' => ['tls://redis.example.com', 'redis.example.com'];
         yield 'a socket with a scheme' => ['unix:///tmp/redis.sock', '/tmp/redis.sock'];
+        yield 'a socket with an @ in its path' => ['/tmp/redis@tenant.sock', '/tmp/redis@tenant.sock'];
+        yield 'a socket with a scheme and an @ in its path' => ['unix:///tmp/redis@tenant.sock', '/tmp/redis@tenant.sock'];
         yield 'a password' => [':hunter2@redis.example.com', 'redis.example.com'];
         yield 'a user and a password' => ['tls://user:hunter2@redis.example.com', 'redis.example.com'];
         yield 'a password with an @ in it' => ['user:p@ss@redis.example.com', 'redis.example.com'];

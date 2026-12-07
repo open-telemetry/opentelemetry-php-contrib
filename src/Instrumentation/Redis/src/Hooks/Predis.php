@@ -33,7 +33,13 @@ use WeakMap;
 #[PackageDependency('predis/predis', '^2.2 || ^3.0')]
 final class Predis implements Hook
 {
-    /** @var WeakMap<object, ContextStorageScopeInterface> */
+    /**
+     * The scope of each call that is running, innermost last. A call that is not reported has a
+     * null one, so that its end is not taken for the end of the call around it: Predis calls
+     * `executeCommand()` from within itself, to send `EVAL` when Redis does not know a script.
+     *
+     * @var WeakMap<object, list<?ContextStorageScopeInterface>>
+     */
     private WeakMap $scopes;
 
     public function __construct()
@@ -53,14 +59,19 @@ final class Predis implements Hook
             if (!is_object($client)) {
                 return;
             }
-            $scope = $this->scopes[$client] ?? null;
+            /** @var list<?ContextStorageScopeInterface> $scopes */
+            $scopes = $this->scopes[$client] ?? [];
+            $scope = array_pop($scopes);
+            if ($scopes === []) {
+                unset($this->scopes[$client]);
+            } else {
+                $this->scopes[$client] = $scopes;
+            }
             if ($scope === null) {
                 return;
             }
-            unset($this->scopes[$client]);
 
-            // With the `exceptions` option off, Predis returns the error Redis replied with.
-            $tracer->end($scope, $exception, $response instanceof ErrorInterface ? $response->getMessage() : null);
+            $tracer->end($scope, $exception, self::error($response));
         };
 
         $hookManager->hook(
@@ -68,20 +79,14 @@ final class Predis implements Hook
             'executeCommand',
             preHook: function (Client $client, array $params, string $class, string $function, ?string $filename, ?int $lineno) use ($tracer): void {
                 $command = $params[0] ?? null;
-                if (!$command instanceof CommandInterface) {
-                    return;
-                }
 
-                $scope = $tracer->start(
+                $this->push($client, $command instanceof CommandInterface ? $tracer->start(
                     new Command($command->getId(), $command->getArguments()),
                     self::endpoint($client->getConnection()),
                     $class . '::' . $function,
                     $filename,
                     $lineno,
-                );
-                if ($scope !== null) {
-                    $this->scopes[$client] = $scope;
-                }
+                ) : null);
             },
             postHook: $postHook,
         );
@@ -93,6 +98,8 @@ final class Predis implements Hook
                 $connection = $params[0] ?? null;
                 $queued = $params[1] ?? null;
                 if (!is_iterable($queued)) {
+                    $this->push($pipeline, null);
+
                     return;
                 }
 
@@ -103,19 +110,45 @@ final class Predis implements Hook
                     }
                 }
 
-                $scope = $tracer->start(
+                $this->push($pipeline, $tracer->start(
                     new Batch(Batch::PIPELINE, $commands),
                     $connection instanceof ConnectionInterface ? self::endpoint($connection) : null,
                     $class . '::' . $function,
                     $filename,
                     $lineno,
-                );
-                if ($scope !== null) {
-                    $this->scopes[$pipeline] = $scope;
-                }
+                ));
             },
             postHook: $postHook,
         );
+    }
+
+    private function push(object $client, ?ContextStorageScopeInterface $scope): void
+    {
+        /** @var list<?ContextStorageScopeInterface> $scopes */
+        $scopes = $this->scopes[$client] ?? [];
+        $scopes[] = $scope;
+        $this->scopes[$client] = $scopes;
+    }
+
+    /**
+     * With the `exceptions` option off, Predis returns the error Redis replied with: in place of a
+     * command's response, and among the responses of a pipeline. A pipeline is reported with the
+     * first of its errors.
+     */
+    private static function error(mixed $response): ?string
+    {
+        if ($response instanceof ErrorInterface) {
+            return $response->getMessage();
+        }
+        if (is_array($response)) {
+            foreach ($response as $each) {
+                if ($each instanceof ErrorInterface) {
+                    return $each->getMessage();
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
