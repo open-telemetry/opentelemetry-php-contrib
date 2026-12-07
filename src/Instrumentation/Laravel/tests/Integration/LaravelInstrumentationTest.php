@@ -6,7 +6,10 @@ namespace OpenTelemetry\Tests\Contrib\Instrumentation\Laravel\Integration;
 
 use Exception;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Request;
+use Illuminate\Redis\Connections\Connection as RedisConnection;
+use Illuminate\Redis\Events\CommandExecuted;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -17,10 +20,12 @@ use OpenTelemetry\SemConv\Attributes\DbAttributes;
 use OpenTelemetry\SemConv\Attributes\ExceptionAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /** @psalm-suppress UnusedClass */
 class LaravelInstrumentationTest extends TestCase
 {
+    #[\Override]
     protected function getEnvironmentSetUp($app)
     {
         // Setup default database to use sqlite :memory:
@@ -44,6 +49,7 @@ class LaravelInstrumentationTest extends TestCase
         $this->assertSame('GET /', $span->getName());
 
         $response = Http::fake()->get('https://opentelemetry.io');
+        /** @psalm-suppress PossiblyUndefinedMethod */
         $this->assertEquals(200, $response->status());
         $span = $this->storage[1];
         $this->assertSame('GET', $span->getName());
@@ -190,6 +196,7 @@ class LaravelInstrumentationTest extends TestCase
         $request = Request::create('/');
         $request->headers->set('HOST', 'evil host!.example.com');
 
+        /** @psalm-suppress PossiblyNullReference */
         $response = $this->app->make(HttpKernel::class)->handle($request);
 
         $this->assertSame(200, $response->getStatusCode());
@@ -234,6 +241,58 @@ class LaravelInstrumentationTest extends TestCase
         $this->assertSame('sql SELECT', $span->getName());
         $this->assertSame($now, $span->getEndEpochNanos());
         $this->assertLessThanOrEqual($now, $span->getStartEpochNanos());
+    }
+
+    /**
+     * A timestamp that a float cannot hold: cast to one, it comes back 56ns later.
+     */
+    private const NOW = 1796000000000000200;
+
+    /** @psalm-suppress PossiblyUnusedParam Psalm does not follow the data provider on Laravel 10. */
+    #[DataProvider('eventTimes')]
+    public function test_sql_span_does_not_start_after_it_ends(?float $time, int $expectedStart): void
+    {
+        Clock::setDefault(new TestClock(self::NOW));
+
+        try {
+            event(new QueryExecuted('select 1', [], $time, DB::connection()));
+        } finally {
+            Clock::reset();
+        }
+
+        $span = $this->storage[0];
+        $this->assertSame('sql SELECT', $span->getName());
+        $this->assertSame(self::NOW, $span->getEndEpochNanos());
+        $this->assertSame($expectedStart, $span->getStartEpochNanos());
+    }
+
+    /** @psalm-suppress PossiblyUnusedParam Psalm does not follow the data provider on Laravel 10. */
+    #[DataProvider('eventTimes')]
+    public function test_redis_span_does_not_start_after_it_ends(?float $time, int $expectedStart): void
+    {
+        Clock::setDefault(new TestClock(self::NOW));
+
+        try {
+            event(new CommandExecuted('get', ['key'], $time, $this->createStub(RedisConnection::class)));
+        } finally {
+            Clock::reset();
+        }
+
+        $span = $this->storage[0];
+        $this->assertSame('GET', $span->getName());
+        $this->assertSame(self::NOW, $span->getEndEpochNanos());
+        $this->assertSame($expectedStart, $span->getStartEpochNanos());
+    }
+
+    /**
+     * @return iterable<string, array{?float, int}>
+     * @psalm-suppress PossiblyUnusedMethod
+     */
+    public static function eventTimes(): iterable
+    {
+        yield 'no time, which Laravel documents as possible' => [null, self::NOW];
+        yield 'a time Laravel rounded to zero' => [0.0, self::NOW];
+        yield 'a time in milliseconds' => [1.5, self::NOW - 1_500_000];
     }
 
     private function router(): Router

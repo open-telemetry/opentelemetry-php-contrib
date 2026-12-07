@@ -9,13 +9,22 @@ use PHPUnit\Framework\TestCase;
 
 final class MongoDBCollectionExtractorTest extends TestCase
 {
-    public function test_extract_collection_name(): void
+    /**
+     * @dataProvider commandProvider
+     */
+    public function test_extract(object $command, ?string $expected): void
     {
-        self::assertSame('coll', MongoDBCollectionExtractor::extract((object) ['aggregate' => 'coll', 'find' => 'coll2']));
+        self::assertSame($expected, MongoDBCollectionExtractor::extract($command));
     }
 
-    public function test_extract_collection_name_getMore(): void
+    /**
+     * @return iterable<string, array{object, ?string}>
+     */
+    public static function commandProvider(): iterable
     {
-        self::assertSame('coll', MongoDBCollectionExtractor::extract((object) ['getMore' => ['getMore' => 123, 'collection' => 'coll', 'batchSize' => 10], 'find' => 'coll2']));
+        yield 'first field' => [(object) ['aggregate' => 'coll', 'find' => 'coll2'], 'coll'];
+        yield 'getMore' => [(object) ['getMore' => 1957537904848325031, 'collection' => 'coll', 'batchSize' => 10], 'coll'];
+        yield 'getMore without collection' => [(object) ['getMore' => 1957537904848325031], null];
+        yield 'non-string first value' => [(object) ['listCollections' => 1], null];
     }
 }
