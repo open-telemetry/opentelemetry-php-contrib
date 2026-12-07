@@ -19,6 +19,7 @@ use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
 use yii\base\InlineAction;
 use yii\web\Application;
 use yii\web\Controller;
+use yii\web\Request;
 use yii\web\Response;
 
 class YiiInstrumentation
@@ -134,11 +135,13 @@ class YiiInstrumentation
 
                 // Get the HTTP method from the request
                 $request = $controller->request;
-                $method = $request->getMethod();
+                $method = $request instanceof Request ? $request->getMethod() : null;
 
-                /** @psalm-suppress ArgumentTypeCoercion */
-                // Update span name to follow OpenTelemetry HTTP naming convention: {http.method} {http.route}
-                $span->updateName(sprintf('%s %s', $method, $route));
+                if ($method !== null) {
+                    /** @psalm-suppress ArgumentTypeCoercion */
+                    // Update span name to follow OpenTelemetry HTTP naming convention: {http.method} {http.route}
+                    $span->updateName(sprintf('%s %s', $method, $route));
+                }
                 $span->setAttribute(HttpAttributes::HTTP_ROUTE, $route);
             },
             post: null

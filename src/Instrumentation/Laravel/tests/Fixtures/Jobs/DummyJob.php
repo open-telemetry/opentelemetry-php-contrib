@@ -13,7 +13,10 @@ class DummyJob implements ShouldQueue, TracingParent
 {
     use Queueable;
 
-    /** @psalm-suppress PossiblyUnusedMethod */
+    /**
+     * @psalm-suppress PossiblyUnusedMethod
+     * @psalm-suppress UnusedProperty
+     */
     public function __construct(
         private string $name,
     ) {
