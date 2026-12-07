@@ -29,6 +29,7 @@ class QueueTest extends TestCase
 {
     private Queue $queue;
 
+    #[\Override]
     public function setUp(): void
     {
         parent::setUp();
@@ -84,7 +85,7 @@ class QueueTest extends TestCase
         /** @psalm-suppress UndefinedMethod */
         $mockQueue->method('getQueue')->with('custom-queue')->willReturn('custom-queue');
 
-        /** @psalm-suppress PossiblyUndefinedMethod */
+        /** @psalm-suppress PossiblyUndefinedMethod, InvalidArgument, InvalidCast */
         $mockQueue->later(15, new DummyJob('test'), '', 'custom-queue');
 
         $this->assertEquals('create custom-queue', $this->storage[0]->getName());
@@ -135,14 +136,12 @@ class QueueTest extends TestCase
     {
         $mockQueueManager = $this->createMock(QueueManager::class);
 
+        /** @psalm-suppress UndefinedInterfaceMethod */
         $mockQueueManager->method('connection')
             ->with('sqs')
             ->willReturn($this->createMock(SqsQueue::class));
 
-        /**
-         * @psalm-suppress PossiblyNullReference
-         * @var Worker $worker
-         */
+        /** @psalm-suppress PossiblyNullReference */
         $worker = $this->app->make(Worker::class, [
             'manager' => $mockQueueManager,
             'isDownForMaintenance' => fn () => false,
@@ -163,26 +162,34 @@ class QueueTest extends TestCase
             $receive();
         }
 
-        /** @psalm-suppress PossiblyInvalidMethodCall */
-        $this->assertEquals(1206, $this->storage->count());
+        // Laravel 10 triggers a deprecation of its own on every receive on PHP 8.5, which Laravel logs.
+        $records = array_values(array_filter(
+            $this->storage->getArrayCopy(),
+            static fn (object $record): bool => !$record instanceof \OpenTelemetry\SDK\Logs\ReadWriteLogRecord
+                || !str_contains((string) $record->getBody(), ' is deprecated'),
+        ));
+
+        $this->assertCount(1206, $records);
 
         /** @var \OpenTelemetry\SDK\Logs\ReadWriteLogRecord $logRecord600 */
-        $logRecord600 = $this->storage[600];
+        $logRecord600 = $records[600];
         $this->assertEquals('Task: 500', $logRecord600->getBody());
 
         /** @var \OpenTelemetry\SDK\Logs\ReadWriteLogRecord $logRecord1200 */
-        $logRecord1200 = $this->storage[1200];
+        $logRecord1200 = $records[1200];
         $this->assertEquals('Task: More work', $logRecord1200->getBody());
     }
 
+    /** @psalm-suppress TooManyArguments */
     #[WithMigration('queue')]
     public function test_queue_job_propagation(): void
     {
         $this->artisan('migrate');
 
         $capturedPayload = null;
+        /** @psalm-suppress PossiblyNullArrayAccess, PossiblyNullReference */
         $this->app['events']->listen(JobQueueing::class, function (JobQueueing $job) use (&$capturedPayload) {
-            $capturedPayload = json_decode($job->payload, true, JSON_THROW_ON_ERROR);
+            $capturedPayload = json_decode($job->payload, true, 512, JSON_THROW_ON_ERROR);
         });
 
         $parentSpan = Globals::tracerProvider()
@@ -196,11 +203,13 @@ class QueueTest extends TestCase
             ->build();
         $baggageScope = $baggage->activate();
 
+        /** @psalm-suppress PossiblyNullReference, PossiblyNullArgument */
         $queue = tap($this->app->make(DatabaseQueue::class, [
             'table' => 'jobs',
         ]), fn (DatabaseQueue $queue) => $queue->setContainer($this->app));
 
         try {
+            /** @psalm-suppress InvalidArgument, InvalidCast */
             $queue->push(new DummyJob('foo'));
 
             self::assertEquals('user.id=12345,session.key=abc-xyz', $capturedPayload['baggage']);
