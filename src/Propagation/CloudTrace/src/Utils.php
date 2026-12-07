@@ -55,8 +55,10 @@ final class Utils
         }
 
         // hexdec() warns when the value overflows an int, so only call it for numbers that
-        // always fit: 15 hex digits on 64-bit PHP, 7 on 32-bit PHP.
-        if (strlen(ltrim($num, '0')) > intdiv(PHP_INT_SIZE * 8 - 1, 4)) {
+        // fit: no more digits than PHP_INT_MAX, and not larger when they are as long.
+        $digits = ltrim($num, '0');
+        $max = dechex(PHP_INT_MAX);
+        if (strlen($digits) > strlen($max) || (strlen($digits) === strlen($max) && strcasecmp($digits, $max) > 0)) {
             return self::baseConvert($num, 16, 10);
         }
 
