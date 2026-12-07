@@ -55,6 +55,25 @@ class UtilsTest extends TestCase
         $this->assertEquals(Utils::hexToDec($hexNum), $equalsTo, "Given hexToDec($hexNum) != $equalsTo");
     }
 
+    public function test_hex_to_dec_overflow_emits_no_diagnostic() : void
+    {
+        $diagnostics = [];
+        set_error_handler(static function (int $errno, string $errstr) use (&$diagnostics) : bool {
+            $diagnostics[] = $errstr;
+
+            return true;
+        });
+
+        try {
+            $this->assertSame('18446744073709551615', Utils::hexToDec('ffffffffffffffff'));
+            $this->assertSame('9223372036854775808', Utils::hexToDec('0x8000000000000000'));
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertSame([], $diagnostics);
+    }
+
     public static function for_test_hex_to_dec() : array
     {
         return [
