@@ -26,5 +26,7 @@ class MongoDBCollectionExtractorTest extends TestCase
         yield 'getMore' => [(object) ['getMore' => 1957537904848325031, 'collection' => 'coll', 'batchSize' => 10], 'coll'];
         yield 'getMore without collection' => [(object) ['getMore' => 1957537904848325031], null];
         yield 'non-string first value' => [(object) ['listCollections' => 1], null];
+        yield 'explain' => [(object) ['explain' => (object) ['find' => 'coll', 'filter' => (object) []], 'verbosity' => 'queryPlanner'], 'coll'];
+        yield 'explain of a command without collection' => [(object) ['explain' => (object) ['listCollections' => 1]], null];
     }
 }
