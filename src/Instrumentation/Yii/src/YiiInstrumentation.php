@@ -134,7 +134,8 @@ class YiiInstrumentation
                 $route = YiiInstrumentation::normalizeRouteName(get_class($controller), $actionName);
 
                 // Get the HTTP method from the request
-                $request = $controller->request;
+                // (Controller::$request exists since Yii 2.0.36, so ask for it with hasProperty())
+                $request = $controller->hasProperty('request') ? $controller->request : null;
                 $method = $request instanceof Request ? $request->getMethod() : null;
 
                 if ($method !== null) {
