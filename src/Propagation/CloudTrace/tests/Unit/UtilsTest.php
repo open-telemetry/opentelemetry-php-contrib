@@ -55,12 +55,37 @@ class UtilsTest extends TestCase
         $this->assertEquals(Utils::hexToDec($hexNum), $equalsTo, "Given hexToDec($hexNum) != $equalsTo");
     }
 
+    public function test_hex_to_dec_overflow_emits_no_diagnostic() : void
+    {
+        $diagnostics = [];
+        set_error_handler(static function (int $errno, string $errstr) use (&$diagnostics) : bool {
+            $diagnostics[] = $errstr;
+
+            return true;
+        });
+
+        try {
+            $this->assertSame('18446744073709551615', Utils::hexToDec('ffffffffffffffff'));
+            $this->assertSame('9223372036854775808', Utils::hexToDec('0x8000000000000000'));
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertSame([], $diagnostics);
+    }
+
     public static function for_test_hex_to_dec() : array
     {
         return [
             ['a', '10'],
             ['B', '11'],
             ['0xc', '12'],
+            ['0X7fffffffffffffff', '9223372036854775807'],
+            ['0x100000000000000', '72057594037927936'],
+            ['0x8000000000000000', '9223372036854775808'],
+            ['0000000080000000', '2147483648'],
+            ['0x7FFFFFFFFFFFFFFE', '9223372036854775806'],
+            ['00007fffffffffffffff', '9223372036854775807'],
             ['1', '1'],
             ['7fffffffffffffff', '9223372036854775807'],
             ['1ffffffffffffffA', '2305843009213693946'],

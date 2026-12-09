@@ -23,10 +23,10 @@
     "phpstan/phpstan-mockery": "^2.0",
     "phpstan/phpstan": "^2.0",
     "phpstan/phpstan-phpunit": "^2.0",
-    "psalm/plugin-phpunit": "^0.19.2",
+    "psalm/plugin-phpunit": "^0.19.2 || ^0.22",
     "open-telemetry/sdk": "^1.0",
     "phpunit/phpunit": "^9.5|^10.5",
-    "vimeo/psalm": "^6.4",
+    "vimeo/psalm": "^6.4 || ^7.0",
     "symfony/http-client": "^6 || ^7"
   },
   "suggest": {

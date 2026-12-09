@@ -49,12 +49,20 @@ final class Utils
      */
     public static function hexToDec(string $num) : string
     {
-        $dec = hexdec($num);
-        if (self::isBigNum($dec)) {
+        // The prefix is optional, and baseConvert() does not understand it.
+        if (stripos($num, '0x') === 0) {
+            $num = substr($num, 2);
+        }
+
+        // hexdec() warns when the value overflows an int, so only call it for numbers that
+        // fit: no more digits than PHP_INT_MAX, and not larger when they are as long.
+        $digits = ltrim($num, '0');
+        $max = dechex(PHP_INT_MAX);
+        if (strlen($digits) > strlen($max) || (strlen($digits) === strlen($max) && strcasecmp($digits, $max) > 0)) {
             return self::baseConvert($num, 16, 10);
         }
 
-        return (string) $dec;
+        return (string) hexdec($num);
     }
 
     /**

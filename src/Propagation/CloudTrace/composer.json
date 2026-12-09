@@ -30,10 +30,10 @@
     "phan/phan": "^6.0",
     "phpstan/phpstan": "^1.1",
     "phpstan/phpstan-phpunit": "^1.0",
-    "psalm/plugin-phpunit": "^0.19.2",
+    "psalm/plugin-phpunit": "^0.19.2 || ^0.22",
     "open-telemetry/sdk": "^1.0",
     "phpunit/phpunit": "^9.5",
-    "vimeo/psalm": "^4|^5|^6"
+    "vimeo/psalm": "^4|^5|^6 || ^7.0"
   },
   "config": {
     "allow-plugins": {
