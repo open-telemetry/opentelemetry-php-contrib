@@ -185,6 +185,8 @@ jobs:
     runs-on: ubuntu-latest
     if: needs.release-plan.outputs.tag == 'true'
     environment: release
+    # The group holds one run and one pending. If a third release merges while both wait, GitHub
+    # cancels the pending one, and its release has to be tagged by hand with release:run.
     concurrency:
       group: release-tag
       cancel-in-progress: false
