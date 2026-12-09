@@ -62,6 +62,7 @@ packages-composer: ## Validate all composer packages
 # load every package's _register.php, which needs the SDK.
 DEV_TOOLS_VERSION := $(shell sed -n "s/^  DEV_TOOLS_VERSION: '\(.*\)'$$/\1/p" .github/workflows/changelog.yml)
 changelog: ## Check changelog fragments for changes since origin/main
+	$(if $(DEV_TOOLS_VERSION),,$(error DEV_TOOLS_VERSION not found in .github/workflows/changelog.yml))
 	$(DC_RUN) php env XDEBUG_MODE=off sh -c 'rm -rf var/dev-tools && composer create-project --quiet --no-dev --prefer-dist open-telemetry/dev-tools var/dev-tools $(DEV_TOOLS_VERSION) && var/dev-tools/bin/otel changelog:check'
 bash: ## Bash shell
 	$(DC_RUN_PHP) bash
