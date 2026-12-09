@@ -6,6 +6,8 @@ upgraders can check them in one place.
 
 ## Unreleased
 
+## 0.6.0 - 2026-12-09
+
 ### Breaking changes
 
 - Requires `tbachert/spi` 1.0.5. Before, the configuration components were not registered when it was not

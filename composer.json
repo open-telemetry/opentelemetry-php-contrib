@@ -178,7 +178,7 @@
     "open-telemetry/opentelemetry-auto-symfony": "self.version",
     "open-telemetry/opentelemetry-auto-wordpress": "self.version",
     "open-telemetry/opentelemetry-auto-yii": "self.version",
-    "open-telemetry/opentelemetry-config-http": "0.5.x-dev",
+    "open-telemetry/opentelemetry-config-http": "0.6.x-dev",
     "open-telemetry/opentelemetry-exporter-instana": "1.0.x-dev",
     "open-telemetry/opentelemetry-instrumentation-installer": "self.version",
     "open-telemetry/opentelemetry-logger-monolog": "self.version",
