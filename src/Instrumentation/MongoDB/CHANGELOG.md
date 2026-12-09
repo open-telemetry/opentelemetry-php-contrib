@@ -6,6 +6,8 @@ upgraders can check them in one place.
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-09
+
 ### Breaking changes
 
 - `getMore` spans now record the collection, so they are named `MongoDB <collection>.getMore` and carry
