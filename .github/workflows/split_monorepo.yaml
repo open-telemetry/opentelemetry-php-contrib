@@ -150,7 +150,7 @@ jobs:
           json="$RUNNER_TEMP/release.json"
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           reviewers=$(gh api "repos/$GH_REPO/environments/release" \
-            --jq '[.protection_rules[] | select(.type == "required_reviewers")] | length' 2>/dev/null) || reviewers=0
+            --jq '[.protection_rules[] | select(.type == "required_reviewers")] | length') || reviewers=0
           tag=false
           if ! jq -e .completed "$json" > /dev/null 2>&1; then
             next="The dry run failed, so nothing will be tagged. Details in the [run]($run)."
