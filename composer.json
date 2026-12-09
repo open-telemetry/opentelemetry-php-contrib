@@ -11,7 +11,7 @@
   },
   "require-dev": {
     "composer/xdebug-handler": "^2.0 || ^3.0",
-    "open-telemetry/dev-tools": "dev-main"
+    "open-telemetry/dev-tools": "^0.4"
   },
   "autoload": {
     "psr-4": {
