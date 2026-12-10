@@ -6,6 +6,8 @@ upgraders can check them in one place.
 
 ## Unreleased
 
+## 1.7.2 - 2026-12-10
+
 ### Fixed
 
 - The `HttpKernel::handle` hook no longer disables Symfony's request validation. Requests with an untrusted or

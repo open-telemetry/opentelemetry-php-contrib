@@ -6,6 +6,8 @@ upgraders can check them in one place.
 
 ## Unreleased
 
+## 0.4.2 - 2026-12-10
+
 ### Fixed
 
 - The controller hook no longer fails on Yii older than 2.0.36, which has no `Controller::$request`, or when the controller has no web request. The span name is left unchanged and `http.route` is still set. [#785](https://github.com/open-telemetry/opentelemetry-php-contrib/pull/785)
