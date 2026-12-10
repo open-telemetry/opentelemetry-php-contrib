@@ -65,10 +65,14 @@ class Kernel implements Hook
             'handle',
             preHook: function (KernelContract $kernel, array $params, string $class, string $function, ?string $filename, ?int $lineno) use ($tracer, $propagator) {
                 $request = ($params[0] instanceof Request) ? $params[0] : null;
-                $method = $request ? $this->httpMethod($request) : 'unknown';
+                // Read from a copy: see probe().
+                $probe = $request ? $this->probe($request) : null;
+                $method = $probe ? $this->httpMethod($probe) : null;
+                // A method the request rejects is named as the HTTP conventions name an unknown one, to keep it low cardinality.
+                $spanMethod = $request ? ($method ?? 'HTTP') : 'unknown';
                 /** @psalm-suppress ArgumentTypeCoercion */
                 $builder = $tracer
-                    ->spanBuilder($method)
+                    ->spanBuilder($spanMethod)
                     ->setSpanKind(SpanKind::KIND_SERVER)
                     ->setAttribute(CodeAttributes::CODE_FUNCTION_NAME, sprintf('%s::%s', $class, $function))
                     ->setAttribute(CodeAttributes::CODE_FILE_PATH, $filename)
@@ -77,19 +81,27 @@ class Kernel implements Hook
                 if ($request) {
                     /** @phan-suppress-next-line PhanAccessMethodInternal */
                     $parent = $propagator->extract($request, HeadersPropagator::instance());
+                    // Psalm does not see that $probe is set whenever $request is.
+                    /** @psalm-suppress PossiblyNullReference */
+                    // An empty host is one that was rejected before the copy was made: host() throws once only.
+                    $host = $this->read(static fn () => $probe->host()) ?: null;
+                    /** @psalm-suppress PossiblyNullReference */
                     $builder = $builder
                         ->setParent($parent)
-                        ->setAttribute(UrlAttributes::URL_FULL, $this->httpFullUrl($request))
-                        ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $method)
+                        // fullUrl() embeds the host, so there is no URL to report for a host Laravel rejects.
+                        ->setAttribute(UrlAttributes::URL_FULL, $host === null ? null : $this->read(static fn () => $probe->fullUrl()))
+                        ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $method ?? HttpAttributes::HTTP_REQUEST_METHOD_VALUE_OTHER)
+                        // The method of the request line, which the override does not change.
+                        ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD_ORIGINAL, $method === null ? $probe->getRealMethod() : null)
                         ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, $request->header('Content-Length'))
-                        ->setAttribute(UrlAttributes::URL_SCHEME, $request->getScheme())
+                        ->setAttribute(UrlAttributes::URL_SCHEME, $this->read(static fn () => $probe->getScheme()))
                         ->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, $request->getProtocolVersion())
                         ->setAttribute(NetworkAttributes::NETWORK_PEER_ADDRESS, $request->server('REMOTE_ADDR'))
                         ->setAttribute(UrlAttributes::URL_PATH, $this->httpPath($request))
-                        ->setAttribute(ServerAttributes::SERVER_ADDRESS, $this->httpHostName($request))
-                        ->setAttribute(ServerAttributes::SERVER_PORT, $request->getPort())
+                        ->setAttribute(ServerAttributes::SERVER_ADDRESS, $host)
+                        ->setAttribute(ServerAttributes::SERVER_PORT, $this->read(static fn () => $probe->getPort()))
                         ->setAttribute(ClientAttributes::CLIENT_PORT, $request->server('REMOTE_PORT'))
-                        ->setAttribute(ClientAttributes::CLIENT_ADDRESS, $request->ip())
+                        ->setAttribute(ClientAttributes::CLIENT_ADDRESS, $this->read(static fn () => $probe->ip()))
                         ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $request->userAgent());
 
                     if (null !== $query = $request->getQueryString()) {
@@ -116,7 +128,8 @@ class Kernel implements Hook
                 $route = $request?->route();
 
                 if ($request && $route instanceof Route) {
-                    $span->updateName($this->httpMethod($request) . ' /' . ltrim($route->uri, '/'));
+                    // handle() has returned, so Laravel has made its checks and the request can be read directly.
+                    $span->updateName(($this->httpMethod($request) ?? 'HTTP') . ' /' . ltrim($route->uri, '/'));
                     $span->setAttribute(HttpAttributes::HTTP_ROUTE, $route->uri);
                 }
 
@@ -143,30 +156,43 @@ class Kernel implements Hook
         return $request->getBaseUrl() . $request->getPathInfo();
     }
 
-    private function httpMethod(Request $request): string
+    /**
+     * Returns the method, or null when the request rejects it, as it does an invalid method override.
+     *
+     * In the pre hook, pass the copy from probe().
+     */
+    private function httpMethod(Request $request): ?string
     {
-        try {
-            return $request->method();
-        } catch (Throwable) {
-            return 'unknown';
-        }
+        return $this->read(static fn () => $request->method());
     }
 
-    private function httpFullUrl(Request $request): string
+    /**
+     * Returns a copy of the request to read span attributes from.
+     *
+     * Request validates the host, the method override and the forwarded headers once: the first
+     * call to a getter such as getHost() throws for a bad value, and later calls return a fallback.
+     * The application relies on that first exception to reject the request. An exception thrown in
+     * a hook never reaches it, so reading the request itself here would use up the check and let
+     * the request through. Reading a copy leaves the request's own check for the application.
+     */
+    private function probe(Request $request): Request
     {
-        try {
-            return $request->fullUrl();
-        } catch (Throwable) {
-            return '';
-        }
+        return clone $request;
     }
 
-    private function httpHostName(Request $request): string
+    /**
+     * Returns the value, or null when the request fails the validation the getter triggers.
+     *
+     * @template T
+     * @param callable(): T $getter
+     * @return T|null
+     */
+    private function read(callable $getter): mixed
     {
         try {
-            return $request->host();
+            return $getter();
         } catch (Throwable) {
-            return '';
+            return null;
         }
     }
 }

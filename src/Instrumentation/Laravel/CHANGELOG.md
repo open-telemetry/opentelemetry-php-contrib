@@ -13,6 +13,12 @@ upgraders can check them in one place.
 
 ### Fixed
 
+- The HTTP kernel hook no longer disables the request validation of `symfony/http-foundation`. Requests with a
+  malformed or untrusted `Host` header, an invalid method override or conflicting forwarded headers are rejected
+  again, instead of being served: with a 400, or a 404 on Laravel 10. Their spans omit `server.address` and
+  `url.full`, which were empty strings before. The spans of requests with no host omit them too. The span of a
+  request with an invalid method override is named `HTTP`, with `http.request.method` set to `_OTHER` and the
+  method of the request line in `http.request.method_original`. The name and the method were `unknown`.
 - Query and Redis spans no longer throw a `TypeError` when Laravel reports an event without a duration. The span
   then starts when the event is received ([#779]).
 - Query and Redis spans no longer start after they end. The start was calculated with floats, which cannot hold a

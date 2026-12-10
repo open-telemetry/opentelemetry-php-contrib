@@ -9,23 +9,127 @@ use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Contrib\Propagation\TraceResponse\TraceResponsePropagator;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
+use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
+use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Symfony\Component\HttpKernel\Controller\ArgumentResolverInterface;
 use Symfony\Component\HttpKernel\Controller\ControllerResolverInterface;
+use Symfony\Component\HttpKernel\Event\RequestEvent;
+use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\HttpKernel\HttpKernel;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
+use Symfony\Component\HttpKernel\KernelEvents;
 
 class SymfonyInstrumentationTest extends AbstractTest
 {
+    public function tearDown(): void
+    {
+        Request::setTrustedHosts([]);
+        Request::setTrustedProxies([], 0);
+
+        parent::tearDown();
+    }
+
+    public function test_untrusted_host_is_still_rejected(): void
+    {
+        Request::setTrustedHosts(['^app\.example\.com$']);
+        $kernel = $this->getHttpKernel($this->dispatcherReading(static fn (Request $request) => $request->getHost()));
+
+        try {
+            $kernel->handle(Request::create('http://evil.example.com/path'));
+            $this->fail('The kernel accepted an untrusted host.');
+        } catch (BadRequestHttpException $e) {
+            $this->assertStringContainsString('Untrusted Host "evil.example.com"', $e->getMessage());
+        }
+
+        $this->assertCount(1, $this->storage);
+        $attributes = $this->storage[0]->getAttributes();
+        $this->assertFalse($attributes->has(ServerAttributes::SERVER_ADDRESS));
+        $this->assertFalse($attributes->has(UrlAttributes::URL_FULL));
+        $this->assertSame('/path', $attributes->get(UrlAttributes::URL_PATH));
+    }
+
+    public function test_host_rejected_before_the_kernel_is_not_reported(): void
+    {
+        $kernel = $this->getHttpKernel(new EventDispatcher());
+        $request = Request::create('/path');
+        $request->headers->set('HOST', 'evil host!.example.com');
+
+        // The application reads the host first and ignores the failure, so later reads return an empty host.
+        try {
+            $request->getHost();
+            $this->fail('The request accepted a malformed host.');
+        } catch (SuspiciousOperationException) {
+        }
+
+        $kernel->terminate($request, $kernel->handle($request));
+
+        $this->assertCount(1, $this->storage);
+        $attributes = $this->storage[0]->getAttributes();
+        $this->assertFalse($attributes->has(ServerAttributes::SERVER_ADDRESS));
+        $this->assertFalse($attributes->has(UrlAttributes::URL_FULL));
+        $this->assertSame('/path', $attributes->get(UrlAttributes::URL_PATH));
+    }
+
+    public function test_trusted_host_is_reported(): void
+    {
+        Request::setTrustedHosts(['^app\.example\.com$']);
+        $kernel = $this->getHttpKernel($this->dispatcherReading(static fn (Request $request) => $request->getHost()));
+
+        $request = Request::create('http://app.example.com/path');
+        $kernel->terminate($request, $kernel->handle($request));
+
+        $attributes = $this->storage[0]->getAttributes();
+        $this->assertSame('app.example.com', $attributes->get(ServerAttributes::SERVER_ADDRESS));
+        $this->assertSame('http://app.example.com/path', $attributes->get(UrlAttributes::URL_FULL));
+        $this->assertSame('GET', $attributes->get(HttpAttributes::HTTP_REQUEST_METHOD));
+        $this->assertFalse($attributes->has(HttpAttributes::HTTP_REQUEST_METHOD_ORIGINAL));
+    }
+
+    public function test_invalid_method_override_is_still_rejected(): void
+    {
+        $kernel = $this->getHttpKernel($this->dispatcherReading(static fn (Request $request) => $request->getMethod()));
+        $request = Request::create('/', 'POST');
+        $request->headers->set('X-HTTP-Method-Override', 'P@TCH');
+
+        try {
+            $kernel->handle($request);
+            $this->fail('The kernel accepted an invalid method override.');
+        } catch (BadRequestHttpException $e) {
+            $this->assertStringContainsString('Invalid HTTP method override', $e->getMessage());
+        }
+
+        $this->assertCount(1, $this->storage);
+        $this->assertSame('HTTP', $this->storage[0]->getName());
+        $this->assertSame('_OTHER', $this->storage[0]->getAttributes()->get(HttpAttributes::HTTP_REQUEST_METHOD));
+        $this->assertSame('POST', $this->storage[0]->getAttributes()->get(HttpAttributes::HTTP_REQUEST_METHOD_ORIGINAL));
+    }
+
+    public function test_conflicting_forwarded_headers_are_still_rejected(): void
+    {
+        Request::setTrustedProxies(['127.0.0.1'], Request::HEADER_FORWARDED | Request::HEADER_X_FORWARDED_HOST);
+        $kernel = $this->getHttpKernel($this->dispatcherReading(static fn (Request $request) => $request->getHost()));
+        $request = Request::create('/');
+        $request->headers->set('Forwarded', 'host=one.example.com');
+        $request->headers->set('X-Forwarded-Host', 'two.example.com');
+
+        try {
+            $kernel->handle($request);
+            $this->fail('The kernel accepted conflicting forwarded headers.');
+        } catch (BadRequestHttpException $e) {
+            $this->assertStringContainsString('conflicting with each other', $e->getMessage());
+        }
+    }
+
     public function test_http_kernel_handle_exception(): void
     {
         $this->expectException(\RuntimeException::class);
@@ -74,7 +178,9 @@ class SymfonyInstrumentationTest extends AbstractTest
         $attributes = $this->storage[0]->getAttributes();
         $this->assertCount(1, $this->storage);
         $this->assertEquals('GET test_route', $this->storage[0]->getName());
-        $this->assertEquals('http://:/', $attributes->get(UrlAttributes::URL_FULL));
+        // The request has no host, so there is no server address or full URL to report.
+        $this->assertFalse($attributes->has(ServerAttributes::SERVER_ADDRESS));
+        $this->assertFalse($attributes->has(UrlAttributes::URL_FULL));
         $this->assertEquals('GET', $attributes->get(HttpAttributes::HTTP_REQUEST_METHOD));
         $this->assertEquals('http', $attributes->get(UrlAttributes::URL_SCHEME));
         $this->assertEquals('test_route', $attributes->get(HttpAttributes::HTTP_ROUTE));
@@ -269,6 +375,21 @@ class SymfonyInstrumentationTest extends AbstractTest
         $span = $this->storage[0];
         $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
         $this->assertSame(500, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
+    }
+
+    /**
+     * A dispatcher whose request listener reads the request, as the router listener of an application does.
+     *
+     * @param callable(Request): mixed $read
+     */
+    private function dispatcherReading(callable $read): EventDispatcher
+    {
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(KernelEvents::REQUEST, static function (RequestEvent $event) use ($read): void {
+            $read($event->getRequest());
+        });
+
+        return $dispatcher;
     }
 
     private function getHttpKernel(EventDispatcherInterface $eventDispatcher, $controller = null, ?RequestStack $requestStack = null, array $arguments = []): HttpKernel

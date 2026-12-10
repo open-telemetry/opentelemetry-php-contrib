@@ -6,6 +6,15 @@ upgraders can check them in one place.
 
 ## Unreleased
 
+### Fixed
+
+- The `HttpKernel::handle` hook no longer disables Symfony's request validation. Requests with an untrusted or
+  malformed `Host` header (`framework.trusted_hosts`), an invalid method override or conflicting forwarded headers
+  are rejected with a 400 again, instead of being served. Their spans omit `server.address` and `url.full`, as do
+  the spans of requests with no host, which reported an empty address and a URL such as `http://:/`. The span of a
+  request with an invalid method override is named `HTTP`, with `http.request.method` set to `_OTHER` and the
+  method of the request line in `http.request.method_original`.
+
 ## 1.7.1 - 2026-11-28
 
 ### Fixed
