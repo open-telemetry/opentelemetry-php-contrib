@@ -1,0 +1,142 @@
+[![Releases](https://img.shields.io/badge/releases-purple)](https://github.com/opentelemetry-php/contrib-auto-redis/releases)
+[![Issues](https://img.shields.io/badge/issues-pink)](https://github.com/open-telemetry/opentelemetry-php/issues)
+[![Source](https://img.shields.io/badge/source-contrib-green)](https://github.com/open-telemetry/opentelemetry-php-contrib/tree/main/src/Instrumentation/Redis)
+[![Mirror](https://img.shields.io/badge/mirror-opentelemetry--php--contrib-blue)](https://github.com/opentelemetry-php/contrib-auto-redis)
+[![Latest Version](http://poser.pugx.org/open-telemetry/opentelemetry-auto-redis/v/unstable)](https://packagist.org/packages/open-telemetry/opentelemetry-auto-redis/)
+[![Stable](http://poser.pugx.org/open-telemetry/opentelemetry-auto-redis/v/stable)](https://packagist.org/packages/open-telemetry/opentelemetry-auto-redis/)
+[![CI](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-instrumentation-redis.yml/badge.svg?branch=main)](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-instrumentation-redis.yml?query=branch%3Amain)
+
+This is a read-only subtree split of https://github.com/open-telemetry/opentelemetry-php-contrib.
+
+# OpenTelemetry Redis auto-instrumentation
+
+Please read https://opentelemetry.io/docs/instrumentation/php/automatic/ for instructions on how to
+install and configure the extension and SDK.
+
+## Overview
+
+Creates a span for each command an application sends to Redis. One package covers these clients:
+
+| Client | What is hooked |
+|---|---|
+| [phpredis](https://github.com/phpredis/phpredis) (`ext-redis`), the `Redis` class | every command method |
+| [Predis](https://github.com/predis/predis) | `Client::executeCommand()` and pipelines |
+| [Relay](https://relay.so) (`ext-relay`), the `Relay\Relay` class | every command method |
+
+Each client is only instrumented when it is installed. `RedisCluster`, `Relay\Cluster` and other clients are not
+covered yet.
+
+## Telemetry
+
+Every client reports through the same code, so the spans are the same whichever client sent the command. They
+follow the [Redis semantic conventions](https://opentelemetry.io/docs/specs/semconv/database/redis/), version 1.45.
+
+| | |
+|---|---|
+| Span name | the command, such as `GET` |
+| Span kind | `CLIENT` |
+| `db.system.name` | `redis` |
+| `db.operation.name` | the command |
+| `db.query.text` | the command and its key, with every other argument replaced by `?`, such as `SET user:1 ?` |
+| `db.namespace` | the index of the selected database, when the client knows it |
+| `db.operation.batch.size` | the number of commands in a pipeline or transaction |
+| `db.stored_procedure.name` | the script or function of `EVALSHA` and `FCALL` |
+| `server.address`, `server.port` | the server the client is configured with. The port is left off when it is 6379. |
+| `error.type`, `db.response.status_code` | set when Redis replies with an error, or the client throws |
+
+### Pipelines and transactions
+
+A pipeline, or a `MULTI` transaction, is one span for the whole batch, not one per command. It is named `PIPELINE`
+or `MULTI`, followed by the command when every command in it is the same, such as `PIPELINE SET`. A batch of one
+command is reported as that command.
+
+With phpredis and Relay, the commands queued after `multi()` or `pipeline()` are reported when `exec()` sends them.
+
+### Errors
+
+A span is marked as failed when Redis replies with an error, whether the client throws it or returns it. A pipeline
+that Predis returns errors from is reported with the first of them.
+
+phpredis and Relay return `false` for an error, as they do for a key that does not exist, and keep the error until
+`clearLastError()` is called. So a command is reported as failed when the client's last error changed while it ran.
+A command that fails with the same error as the one before it is not: its span has no error. Clearing the error
+before each command would catch it, and would also change what `getLastError()` returns to the application.
+
+### Relay
+
+Relay answers some reads from memory, without asking Redis. Those are reported like any other command, as the
+application cannot tell them apart either.
+
+The methods for a Redis module's commands are reported under the command's name: `ftSearch()` as `FT.SEARCH`,
+`jsonGet()` as `JSON.GET`.
+
+### Sensitive data
+
+The conventions ask that query text is only collected when sensitive values are taken out of it, and that
+`server.address` never carries credentials. This package follows both:
+
+- **`db.query.text` never contains values.** The first argument is kept, as for most commands it is the key, and
+  each later argument becomes `?`: `SET user:1 ?`. Field names are replaced as well, so `HMSET` is reported as
+  `HMSET myhash ? ? ? ?`.
+- **Commands that do not start with a key have every argument replaced.** These take a secret, a message or a
+  script first: `ACL`, `AUTH`, `CONFIG`, `ECHO`, `EVAL`, `EVAL_RO`, `HELLO`, `MIGRATE` and `PING`.
+- **Query text is limited in size.** A key is cut at 128 bytes, a command at 16 arguments, and a batch at 16
+  commands.
+- **`server.address` is the host, or the path of the socket.** A scheme, a user and a password are removed.
+- **The status of a failed span keeps Redis's error, without the input Redis quotes in it.**
+  `ERR unknown command 'x'` is recorded as `ERR unknown command '?'`.
+
+Two things can still carry what the application sent:
+
+- Keys are kept, so do not put secrets in key names.
+- When a client throws, the exception is recorded on the span as it was thrown, with its message.
+
+## Configuration
+
+The extension can be disabled via [runtime configuration](https://opentelemetry.io/docs/instrumentation/php/sdk/#configuration):
+
+```shell
+OTEL_PHP_DISABLED_INSTRUMENTATIONS=redis
+```
+
+To leave `db.query.text` off the spans:
+
+```shell
+OTEL_PHP_INSTRUMENTATION_REDIS_CAPTURE_QUERY_TEXT=false
+```
+
+With [declarative configuration](https://opentelemetry.io/docs/languages/sdk-configuration/declarative-configuration/):
+
+```yaml
+instrumentation/development:
+  php:
+    redis:
+      enabled: true
+      capture_query_text: true
+```
+
+## A client built on another
+
+One client can use another for its connection, as Predis does with Relay. Both clients' hooks then see the same
+command. Only the outer client's span is created: a command that starts while another is being reported is not
+reported again.
+
+## Other frameworks' Redis spans
+
+The Laravel instrumentation also creates a span for each Redis command Laravel sends. With both packages
+installed, those commands are reported twice.
+
+## Adding a client
+
+Each client is instrumented by a class that implements `Hooks\Hook`, loaded through
+[SPI](https://github.com/Nevay/spi). A package can add a client by registering its own:
+
+```php
+ServiceLoader::register(Hook::class, MyClientHook::class);
+```
+
+The hook describes each call as a `Command` or a `Batch`, with the `Endpoint` it goes to, and hands it to the
+`RedisTracer` it is given. The tracer builds the span, so the new client's telemetry matches the others'.
+
+`RedisTracer::start()` returns null when a client built on this one is already reporting the command. Pass what it
+returns to `RedisTracer::end()` either way.

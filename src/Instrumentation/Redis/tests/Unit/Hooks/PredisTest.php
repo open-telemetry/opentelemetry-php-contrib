@@ -1,0 +1,185 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Unit\Hooks;
+
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\Contrib\Instrumentation\Redis\Configuration\RedisConfiguration;
+use OpenTelemetry\Contrib\Instrumentation\Redis\Hooks\Predis;
+use OpenTelemetry\Contrib\Instrumentation\Redis\RedisTracer;
+use OpenTelemetry\SDK\Trace\ImmutableSpan;
+use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\RecordingHookManager;
+use OpenTelemetry\TestUtils\TestState;
+use PHPUnit\Framework\TestCase;
+use Predis\Client;
+use Predis\Command\RawCommand;
+use Predis\Connection\ConnectionInterface;
+use Predis\Connection\NodeConnectionInterface;
+use Predis\Pipeline\Pipeline;
+use Predis\Response\Error;
+use RuntimeException;
+
+/**
+ * What the Predis hook does with input a real client does not give it. The integration tests cover the rest.
+ */
+final class PredisTest extends TestCase
+{
+    use TestState;
+
+    private const EXECUTE = Client::class . '::executeCommand';
+    private const PIPELINE = Pipeline::class . '::executePipeline';
+
+    private RecordingHookManager $hooks;
+
+    protected function setUp(): void
+    {
+        $this->hooks = new RecordingHookManager();
+
+        $configuration = new RedisConfiguration();
+        (new Predis())->instrument(
+            $configuration,
+            $this->hooks,
+            new RedisTracer(Globals::tracerProvider()->getTracer('test'), $configuration),
+        );
+    }
+
+    public function test_it_hooks_commands_and_pipelines(): void
+    {
+        $this->assertSame([self::EXECUTE, self::PIPELINE], $this->hooks->hooked());
+    }
+
+    public function test_a_call_without_a_command_is_ignored(): void
+    {
+        $client = $this->client($this->createStub(ConnectionInterface::class));
+
+        $this->hooks->pre(self::EXECUTE, $client, ['not a command']);
+        $this->hooks->post(self::EXECUTE, $client, ['not a command']);
+
+        $this->assertCount(0, $this->spanStorage);
+    }
+
+    public function test_the_end_of_a_call_on_something_that_is_not_a_client_is_ignored(): void
+    {
+        $this->hooks->post(self::EXECUTE, 'not a client');
+
+        $this->assertCount(0, $this->spanStorage);
+    }
+
+    public function test_a_pipeline_without_commands_to_read_is_ignored(): void
+    {
+        $pipeline = $this->createStub(Pipeline::class);
+
+        $this->hooks->pre(self::PIPELINE, $pipeline, [$this->createStub(ConnectionInterface::class), 'not a queue']);
+        $this->hooks->post(self::PIPELINE, $pipeline);
+
+        $this->assertCount(0, $this->spanStorage);
+    }
+
+    /**
+     * Predis calls `executeCommand()` from within itself: when Redis does not know the script of an
+     * `EVALSHA`, it sends `EVAL` in its place.
+     */
+    public function test_a_call_within_a_call_does_not_end_the_one_around_it(): void
+    {
+        $client = $this->client($this->createStub(ConnectionInterface::class));
+
+        $this->hooks->pre(self::EXECUTE, $client, [new RawCommand('EVALSHA', ['c0ffee', 0])]);
+        $this->hooks->pre(self::EXECUTE, $client, [new RawCommand('EVAL', ['return 1', 0])]);
+        $this->hooks->post(self::EXECUTE, $client);
+        $this->assertCount(0, $this->spanStorage);
+
+        $this->hooks->post(self::EXECUTE, $client, exception: new RuntimeException('The response could not be read'));
+
+        $span = $this->span();
+        $this->assertSame('EVALSHA', $span->getName());
+        $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
+    }
+
+    public function test_a_call_that_is_ignored_within_a_call_does_not_end_the_one_around_it(): void
+    {
+        $client = $this->client($this->createStub(ConnectionInterface::class));
+
+        $this->hooks->pre(self::EXECUTE, $client, [new RawCommand('GET', ['key'])]);
+        $this->hooks->pre(self::EXECUTE, $client, ['not a command']);
+        $this->hooks->post(self::EXECUTE, $client, ['not a command']);
+        $this->assertCount(0, $this->spanStorage);
+
+        $this->hooks->post(self::EXECUTE, $client);
+        $this->assertSame('GET', $this->span()->getName());
+    }
+
+    public function test_a_pipeline_is_reported_with_the_first_error_among_its_responses(): void
+    {
+        $pipeline = $this->createStub(Pipeline::class);
+        $queued = [new RawCommand('SET', ['a', '1']), new RawCommand('INCR', ['text']), new RawCommand('GET', ['list'])];
+
+        $this->hooks->pre(self::PIPELINE, $pipeline, [$this->createStub(ConnectionInterface::class), $queued]);
+        $this->hooks->post(self::PIPELINE, $pipeline, result: [
+            'OK',
+            new Error('ERR value is not an integer or out of range'),
+            new Error('WRONGTYPE Operation against a key holding the wrong kind of value'),
+        ]);
+
+        $span = $this->span();
+        $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
+        $this->assertSame('ERR', $span->getAttributes()->get('error.type'));
+        $this->assertSame('ERR', $span->getAttributes()->get('db.response.status_code'));
+    }
+
+    public function test_a_pipeline_without_an_error_among_its_responses_is_not_an_error(): void
+    {
+        $pipeline = $this->createStub(Pipeline::class);
+
+        $this->hooks->pre(self::PIPELINE, $pipeline, [$this->createStub(ConnectionInterface::class), [new RawCommand('GET', ['a'])]]);
+        $this->hooks->post(self::PIPELINE, $pipeline, result: ['1']);
+
+        $span = $this->span();
+        $this->assertSame(StatusCode::STATUS_UNSET, $span->getStatus()->getCode());
+        $this->assertFalse($span->getAttributes()->has('error.type'));
+    }
+
+    public function test_a_connection_to_more_than_one_server_has_no_endpoint(): void
+    {
+        $client = $this->client($this->createStub(ConnectionInterface::class));
+
+        $this->hooks->pre(self::EXECUTE, $client, [new RawCommand('GET', ['key'])]);
+        $this->hooks->post(self::EXECUTE, $client);
+
+        $span = $this->span();
+        $this->assertSame('GET', $span->getName());
+        $this->assertFalse($span->getAttributes()->has('server.address'));
+    }
+
+    public function test_a_connection_that_cannot_give_its_parameters_has_no_endpoint(): void
+    {
+        $connection = $this->createStub(NodeConnectionInterface::class);
+        $connection->method('getParameters')->willThrowException(new RuntimeException('No parameters'));
+        $client = $this->client($connection);
+
+        $this->hooks->pre(self::EXECUTE, $client, [new RawCommand('GET', ['key'])]);
+        $this->hooks->post(self::EXECUTE, $client);
+
+        $span = $this->span();
+        $this->assertSame('GET', $span->getName());
+        $this->assertFalse($span->getAttributes()->has('server.address'));
+    }
+
+    private function client(ConnectionInterface $connection): Client
+    {
+        $client = $this->createStub(Client::class);
+        $client->method('getConnection')->willReturn($connection);
+
+        return $client;
+    }
+
+    private function span(): ImmutableSpan
+    {
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->spanStorage[0];
+        $this->assertInstanceOf(ImmutableSpan::class, $span);
+
+        return $span;
+    }
+}

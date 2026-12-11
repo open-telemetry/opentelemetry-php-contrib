@@ -1,0 +1,220 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Unit;
+
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\Contrib\Instrumentation\Redis\Batch;
+use OpenTelemetry\Contrib\Instrumentation\Redis\Command;
+use OpenTelemetry\Contrib\Instrumentation\Redis\Configuration\RedisConfiguration;
+use OpenTelemetry\Contrib\Instrumentation\Redis\Endpoint;
+use OpenTelemetry\Contrib\Instrumentation\Redis\RedisTracer;
+use OpenTelemetry\SDK\Trace\ImmutableSpan;
+use OpenTelemetry\TestUtils\TestState;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+
+/**
+ * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/db/redis.md
+ */
+final class RedisTracerTest extends TestCase
+{
+    use TestState;
+
+    public function test_a_command_span(): void
+    {
+        $tracer = $this->tracer();
+
+        $tracer->end($tracer->start(
+            new Command('hmset', ['hash', 'field', 'value']),
+            new Endpoint('redis.example.com', 6380, '2'),
+            'Client::hmset',
+            '/app/index.php',
+            12,
+        ));
+
+        $span = $this->span();
+        $this->assertSame('HMSET', $span->getName());
+        $this->assertSame(SpanKind::KIND_CLIENT, $span->getKind());
+        $this->assertSame(StatusCode::STATUS_UNSET, $span->getStatus()->getCode());
+        $this->assertSame([
+            'db.system.name' => 'redis',
+            'db.operation.name' => 'HMSET',
+            'db.query.text' => 'HMSET hash ? ?',
+            'db.namespace' => '2',
+            'server.address' => 'redis.example.com',
+            'server.port' => 6380,
+            'code.function.name' => 'Client::hmset',
+            'code.file.path' => '/app/index.php',
+            'code.line.number' => 12,
+        ], $span->getAttributes()->toArray());
+    }
+
+    public function test_the_default_port_is_left_off(): void
+    {
+        $tracer = $this->tracer();
+
+        $tracer->end($tracer->start(new Command('ping'), new Endpoint('localhost', 6379)));
+
+        $attributes = $this->span()->getAttributes();
+        $this->assertSame('localhost', $attributes->get('server.address'));
+        $this->assertFalse($attributes->has('server.port'));
+    }
+
+    public function test_a_span_without_an_endpoint(): void
+    {
+        $tracer = $this->tracer();
+
+        $tracer->end($tracer->start(new Command('ping')));
+
+        $this->assertSame([
+            'db.system.name' => 'redis',
+            'db.operation.name' => 'PING',
+            'db.query.text' => 'PING',
+        ], $this->span()->getAttributes()->toArray());
+    }
+
+    public function test_a_batch_span(): void
+    {
+        $tracer = $this->tracer();
+
+        $tracer->end($tracer->start(new Batch(Batch::PIPELINE, [new Command('set', ['a', '1']), new Command('get', ['a'])])));
+
+        $span = $this->span();
+        $this->assertSame('PIPELINE', $span->getName());
+        $this->assertSame('PIPELINE', $span->getAttributes()->get('db.operation.name'));
+        $this->assertSame(2, $span->getAttributes()->get('db.operation.batch.size'));
+        $this->assertSame('SET a ?; GET a', $span->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_a_script_span_names_the_script(): void
+    {
+        $tracer = $this->tracer();
+
+        $tracer->end($tracer->start(new Command('fcall', ['getCustomer', 0])));
+
+        $this->assertSame('getCustomer', $this->span()->getAttributes()->get('db.stored_procedure.name'));
+    }
+
+    public function test_query_text_can_be_turned_off(): void
+    {
+        $tracer = $this->tracer(new RedisConfiguration(captureQueryText: false));
+
+        $tracer->end($tracer->start(new Command('get', ['key'])));
+
+        $this->assertFalse($this->span()->getAttributes()->has('db.query.text'));
+    }
+
+    public function test_an_error_reply(): void
+    {
+        $tracer = $this->tracer();
+
+        $tracer->end($tracer->start(new Command('incr', ['key'])), null, 'WRONGTYPE Operation against a key holding the wrong kind of value');
+
+        $span = $this->span();
+        $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
+        $this->assertSame('WRONGTYPE Operation against a key holding the wrong kind of value', $span->getStatus()->getDescription());
+        $this->assertSame('WRONGTYPE', $span->getAttributes()->get('db.response.status_code'));
+        $this->assertSame('WRONGTYPE', $span->getAttributes()->get('error.type'));
+        $this->assertCount(0, $span->getEvents());
+    }
+
+    public function test_input_quoted_in_an_error_reply_is_redacted(): void
+    {
+        $tracer = $this->tracer();
+
+        $tracer->end($tracer->start(new Command('nope', ['hunter2'])), null, "ERR unknown command 'nope', with args beginning with: 'hunter2' ");
+
+        $span = $this->span();
+        $this->assertSame("ERR unknown command '?', with args beginning with: '?' ", $span->getStatus()->getDescription());
+        $this->assertSame('ERR', $span->getAttributes()->get('db.response.status_code'));
+    }
+
+    public function test_the_address_carries_no_credentials(): void
+    {
+        $tracer = $this->tracer();
+
+        $tracer->end($tracer->start(new Command('ping'), new Endpoint('tls://user:hunter2@redis.example.com', 6380)));
+
+        $this->assertSame('redis.example.com', $this->span()->getAttributes()->get('server.address'));
+    }
+
+    public function test_a_command_inside_another_is_not_reported_again(): void
+    {
+        $tracer = $this->tracer();
+
+        // A client built on another: both hooks see the command, and the outer one is kept.
+        $outer = $tracer->start(new Command('get', ['key']), new Endpoint('outer.example.com'));
+        $inner = $tracer->start(new Command('rawcommand', ['get', 'key']), new Endpoint('inner.example.com'));
+        $this->assertNotNull($outer);
+        $this->assertNull($inner);
+        $tracer->end($outer);
+
+        $span = $this->span();
+        $this->assertSame('GET', $span->getName());
+        $this->assertSame('outer.example.com', $span->getAttributes()->get('server.address'));
+    }
+
+    public function test_ending_what_was_not_started_does_nothing(): void
+    {
+        $this->tracer()->end(null);
+
+        $this->assertCount(0, $this->spanStorage);
+    }
+
+    public function test_a_command_after_another_is_reported(): void
+    {
+        $tracer = $this->tracer();
+
+        $first = $tracer->start(new Command('get', ['a']));
+        $this->assertNotNull($first);
+        $tracer->end($first);
+        $second = $tracer->start(new Command('get', ['b']));
+        $this->assertNotNull($second);
+        $tracer->end($second);
+
+        $this->assertCount(2, $this->spanStorage);
+    }
+
+    public function test_an_exception_with_an_error_reply(): void
+    {
+        $tracer = $this->tracer();
+
+        $tracer->end($tracer->start(new Command('incr', ['key'])), new RuntimeException('ERR value is not an integer or out of range'));
+
+        $span = $this->span();
+        $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
+        $this->assertSame('ERR', $span->getAttributes()->get('db.response.status_code'));
+        $this->assertSame(RuntimeException::class, $span->getAttributes()->get('error.type'));
+        $this->assertCount(1, $span->getEvents());
+    }
+
+    public function test_an_exception_that_is_not_a_reply(): void
+    {
+        $tracer = $this->tracer();
+
+        $tracer->end($tracer->start(new Command('get', ['key'])), new RuntimeException('Connection refused'));
+
+        $span = $this->span();
+        $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
+        $this->assertFalse($span->getAttributes()->has('db.response.status_code'));
+        $this->assertSame(RuntimeException::class, $span->getAttributes()->get('error.type'));
+    }
+
+    private function tracer(RedisConfiguration $configuration = new RedisConfiguration()): RedisTracer
+    {
+        return new RedisTracer(Globals::tracerProvider()->getTracer('test'), $configuration);
+    }
+
+    private function span(): ImmutableSpan
+    {
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->spanStorage[0];
+        $this->assertInstanceOf(ImmutableSpan::class, $span);
+
+        return $span;
+    }
+}

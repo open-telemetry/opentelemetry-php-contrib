@@ -1,0 +1,121 @@
+<?php
+
+declare(strict_types=1);
+
+namespace OpenTelemetry\Contrib\Instrumentation\Redis;
+
+use function in_array;
+use function is_scalar;
+use function mb_strcut;
+use function strlen;
+use function strtoupper;
+use function trim;
+
+/**
+ * One Redis command.
+ *
+ * The arguments are read once, to build the query text, and are not kept: a command queued in a
+ * pipeline should not hold its values until the pipeline runs.
+ */
+final class Command implements Operation
+{
+    /**
+     * Commands whose first argument is not a key: it is a secret, a message, or a script that can
+     * have values written into it.
+     */
+    private const REDACT_EVERY_ARGUMENT = [
+        'ACL', 'AUTH', 'CONFIG', 'ECHO', 'EVAL', 'EVAL_RO', 'HELLO', 'MIGRATE', 'PING',
+    ];
+
+    /**
+     * Commands whose first argument names the Lua script or function they run.
+     */
+    private const RUNS_STORED_PROCEDURE = ['EVALSHA', 'EVALSHA_RO', 'FCALL', 'FCALL_RO'];
+
+    private const MAX_ARGUMENT_LENGTH = 128;
+    private const MAX_ARGUMENTS = 16;
+
+    /** @var non-empty-string */
+    private readonly string $name;
+    private readonly string $queryText;
+    private readonly ?string $storedProcedureName;
+
+    /**
+     * @param string $name the command, in any case, such as `get` or `HSET`
+     * @param array<array-key, mixed> $arguments the arguments as the client was given them
+     */
+    public function __construct(string $name, array $arguments = [])
+    {
+        $name = strtoupper(trim($name));
+        $this->name = $name === '' ? 'UNKNOWN' : $name;
+
+        $first = $arguments === [] ? null : $arguments[array_key_first($arguments)];
+        $this->storedProcedureName = in_array($this->name, self::RUNS_STORED_PROCEDURE, true) && is_scalar($first)
+            ? (string) $first
+            : null;
+        $this->queryText = $this->render($arguments);
+    }
+
+    #[\Override]
+    public function name(): string
+    {
+        return $this->name;
+    }
+
+    #[\Override]
+    public function queryText(): string
+    {
+        return $this->queryText;
+    }
+
+    #[\Override]
+    public function batchSize(): ?int
+    {
+        return null;
+    }
+
+    #[\Override]
+    public function storedProcedureName(): ?string
+    {
+        return $this->storedProcedureName;
+    }
+
+    /**
+     * Keeps the first argument, which for most commands is the key, and replaces every other one
+     * with `?`. Which of the later arguments are values depends on the command, so none are kept.
+     *
+     * The conventions ask that query text is only collected when every literal value is replaced,
+     * and that its size is limited.
+     *
+     * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/db/database-spans.md#sanitization-of-dbquerytext
+     *
+     * @param array<array-key, mixed> $arguments
+     */
+    private function render(array $arguments): string
+    {
+        $text = $this->name;
+        $position = 0;
+        foreach ($arguments as $argument) {
+            if ($position === self::MAX_ARGUMENTS) {
+                $text .= ' ...';
+
+                break;
+            }
+
+            $keep = $position === 0
+                && is_scalar($argument)
+                && !in_array($this->name, self::REDACT_EVERY_ARGUMENT, true);
+            $text .= ' ' . ($keep ? self::truncate((string) $argument) : '?');
+            $position++;
+        }
+
+        return $text;
+    }
+
+    private static function truncate(string $argument): string
+    {
+        return strlen($argument) > self::MAX_ARGUMENT_LENGTH
+            ? mb_strcut($argument, 0, self::MAX_ARGUMENT_LENGTH) . '...'
+            : $argument;
+    }
+}
