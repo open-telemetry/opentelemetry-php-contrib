@@ -3,10 +3,6 @@ on:
   push:
     branches:
       - main
-      - split
-  release:
-    types: [published]
-  create:
   workflow_dispatch:
 
 permissions:
@@ -19,6 +15,10 @@ env:
 jobs:
   gitsplit:
     runs-on: ubuntu-latest
+    # The key is a secret of the split environment, which only runs on main can use.
+    environment:
+      name: split
+      deployment: false
     permissions:
       contents: write # required for pushing changes
     steps:
@@ -216,14 +216,13 @@ jobs:
       - name: List the split repositories
         id: splits
         run: |
-          repositories=$(grep -o 'github\.com/opentelemetry-php/[^/"]*\.git' monorepo/.gitsplit.yml \
-            | sed 's|^github\.com/opentelemetry-php/||; s|\.git$||' | paste -sd, -)
+          repositories=$(yq -r '[.splits[].target | select(. != null) | sub("^.*github\\.com/opentelemetry-php/|\\.git$"; "")] | join(",")' monorepo/.gitsplit.yml)
           echo "repositories=$repositories" >> "$GITHUB_OUTPUT"
 
-      # The key is a repo secret, as gitsplit needs it on every push. release:run is given only the
-      # token, which can do no more than create releases on the splits. But the runner holds the key
-      # for the rest of the job, where the dependencies installed above could read it. dev-tools is
-      # pinned, but it has no lock file, so its dependencies are not.
+      # The key is a secret of the release environment, so only an approved run on main can read it.
+      # release:run is given only the token, which can do no more than create releases on the splits.
+      # But the runner holds the key for the rest of the job, where the dependencies installed above
+      # could read it. dev-tools is pinned, but it has no lock file, so its dependencies are not.
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: app-token
         with:
