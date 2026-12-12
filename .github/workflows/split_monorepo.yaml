@@ -30,7 +30,7 @@ jobs:
 
       - name: Generate App Token
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           # There is an official OpenTelemetry GitHub App already, but it is not scoped to create new repositories.
           # https://github.com/open-telemetry/community/blob/main/assets.md#otelbot
@@ -223,7 +223,7 @@ jobs:
       # release:run is given only the token, which can do no more than create releases on the splits.
       # But the runner holds the key for the rest of the job, where the dependencies installed above
       # could read it. dev-tools is pinned, but it has no lock file, so its dependencies are not.
-      - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app-token
         with:
           client-id: ${{ vars.OPENTELEMETRY_PHP_CLIENT_ID }}
