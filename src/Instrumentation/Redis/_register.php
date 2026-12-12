@@ -13,8 +13,10 @@ use OpenTelemetry\API\Configuration\ConfigEnv\EnvComponentLoader;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Instrumentation;
 use OpenTelemetry\Contrib\Instrumentation\Redis\Configuration;
 use OpenTelemetry\Contrib\Instrumentation\Redis\PhpRedisInstrumentation;
+use OpenTelemetry\Contrib\Instrumentation\Redis\PredisInstrumentation;
 
 // One instrumentation per Redis client. SPI loads each when its client is installed.
 ServiceLoader::register(Instrumentation::class, PhpRedisInstrumentation::class);
+ServiceLoader::register(Instrumentation::class, PredisInstrumentation::class);
 ServiceLoader::register(ComponentProvider::class, Configuration\Config\InstrumentationConfigurationRedis::class);
 ServiceLoader::register(EnvComponentLoader::class, Configuration\ConfigEnv\InstrumentationConfigurationRedis::class);
