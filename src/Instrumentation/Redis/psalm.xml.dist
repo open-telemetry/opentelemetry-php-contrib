@@ -20,5 +20,16 @@
         <UnusedClass errorLevel="suppress"/>
         <!-- Psalm 6 needs the type of what is read from a WeakMap to be given, and Psalm 7 does not. -->
         <UnnecessaryVarAnnotation errorLevel="suppress"/>
+        <!-- The fixtures stand in for a client, whose methods are found by reflection and never called. -->
+        <PossiblyUnusedMethod>
+            <errorLevel type="suppress">
+                <directory name="tests/Fixtures"/>
+            </errorLevel>
+        </PossiblyUnusedMethod>
+        <PossiblyUnusedParam>
+            <errorLevel type="suppress">
+                <directory name="tests/Fixtures"/>
+            </errorLevel>
+        </PossiblyUnusedParam>
     </issueHandlers>
 </psalm>
