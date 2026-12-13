@@ -6,7 +6,9 @@
 - `OpenTelemetry\TestUtils\InMemorySdk`, which loads the SDK with in-memory exporters and empties the
   in-memory storage from your own bootstrap code.
 
-### Fixed
+### Changed
 
-- `bootstrap-phpunit.php` sets its environment variables in `$_SERVER` too. `OTEL_TRACES_EXPORTER` and the
-  other variables it sets no longer lose to a value from the real environment.
+- `bootstrap-phpunit.php` sets its six environment variables, such as `OTEL_TRACES_EXPORTER` and
+  `OTEL_PHP_TRACES_PROCESSOR`, in `$_SERVER` as well as with `putenv()`. A value for one of them from the
+  shell or from a `<server>` element of `phpunit.xml` used to win, and is now replaced. To load the SDK with
+  a different value, use the extension's parameters or `InMemorySdk::boot()`.

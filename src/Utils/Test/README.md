@@ -73,7 +73,7 @@ The extension takes these parameters:
 ```
 
 With PHPUnit 9, or when you can't use the extension, set the bootstrap file instead. It loads the SDK the
-same way, but doesn't empty the storage, and takes no parameters:
+same way, always with the values above, but doesn't empty the storage, and takes no parameters:
 
 ```xml
 <phpunit bootstrap="vendor/open-telemetry/test-utils/bootstrap-phpunit.php">
@@ -90,7 +90,7 @@ it afterwards. It also empties the storage after each test, for test suites that
 
 ## Requirements
 
-* PHP 7.4 or higher
+* PHP 8.1 or higher
 * OpenTelemetry SDK and API (for testing)
 * PHPUnit 9.5 or higher. The PHPUnit extension and `TestState` need PHPUnit 10 or higher
 
