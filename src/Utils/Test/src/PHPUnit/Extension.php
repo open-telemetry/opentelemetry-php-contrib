@@ -6,6 +6,7 @@ namespace OpenTelemetry\TestUtils\PHPUnit;
 
 use InvalidArgumentException;
 use OpenTelemetry\TestUtils\InMemorySdk;
+use PHPUnit\Event\Subscriber;
 use PHPUnit\Runner\Extension\Extension as PHPUnitExtension;
 use PHPUnit\Runner\Extension\Facade;
 use PHPUnit\Runner\Extension\ParameterCollection;
@@ -38,12 +39,22 @@ final class Extension implements PHPUnitExtension
     {
         InMemorySdk::boot(self::environment($parameters));
 
-        if (self::resetsStorage($parameters)) {
-            $facade->registerSubscribers(
-                new ResetStorageBeforeFirstTest(),
-                new ResetStorageAfterTest(),
-            );
+        $facade->registerSubscribers(...self::subscribers($parameters));
+    }
+
+    /**
+     * @return list<Subscriber>
+     */
+    public static function subscribers(ParameterCollection $parameters): array
+    {
+        if (!self::resetsStorage($parameters)) {
+            return [];
         }
+
+        return [
+            new ResetStorageBeforeFirstTest(),
+            new ResetStorageAfterTest(),
+        ];
     }
 
     /**

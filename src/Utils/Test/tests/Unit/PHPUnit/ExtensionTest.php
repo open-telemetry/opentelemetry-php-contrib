@@ -10,10 +10,19 @@ use OpenTelemetry\SDK\Common\Export\InMemoryStorageManager;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
 use OpenTelemetry\TestUtils\InMemorySdk;
 use OpenTelemetry\TestUtils\PHPUnit\Extension;
+use OpenTelemetry\TestUtils\PHPUnit\ResetStorageAfterTest;
+use OpenTelemetry\TestUtils\PHPUnit\ResetStorageBeforeFirstTest;
+use PHPUnit\Event\Test\Finished;
+use PHPUnit\Event\TestRunner\ExecutionStarted;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Depends;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
+use PHPUnit\Runner\Extension\Facade;
 use PHPUnit\Runner\Extension\ParameterCollection;
+use PHPUnit\TextUI\Configuration\Registry;
+use ReflectionClass;
 
 /**
  * The extension is registered in this package's phpunit.xml.dist, so these tests run under it.
@@ -117,5 +126,67 @@ class ExtensionTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         Extension::resetsStorage(ParameterCollection::fromArray([Extension::RESET_STORAGE => 'no']));
+    }
+
+    /**
+     * PHPUnit does not load extensions in the process of an isolated test, so the SDK is loaded here
+     * for the first time.
+     */
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_boot_loads_the_sdk_once(): void
+    {
+        InMemorySdk::boot(['OTEL_PHP_LOGS_PROCESSOR' => 'batch']);
+        InMemorySdk::boot(['OTEL_PHP_LOGS_PROCESSOR' => 'ignored', 'OTEL_TRACES_EXPORTER' => 'ignored']);
+
+        $expected = ['OTEL_PHP_LOGS_PROCESSOR' => 'batch'] + InMemorySdk::ENVIRONMENT;
+        foreach ($expected as $variable => $value) {
+            $this->assertSame($value, getenv($variable), $variable);
+            $this->assertSame($value, $_SERVER[$variable] ?? null, $variable);
+        }
+
+        Globals::tracerProvider()->getTracer('test')->spanBuilder('one')->startSpan()->end();
+        $this->assertCount(1, InMemoryStorageManager::spans());
+    }
+
+    public function test_subscribers_reset_storage(): void
+    {
+        $subscribers = Extension::subscribers(ParameterCollection::fromArray([]));
+
+        $this->assertCount(2, $subscribers);
+        $this->assertInstanceOf(ResetStorageBeforeFirstTest::class, $subscribers[0]);
+        $this->assertInstanceOf(ResetStorageAfterTest::class, $subscribers[1]);
+
+        InMemoryStorageManager::spans()->append('span');
+        (new ResetStorageBeforeFirstTest())->notify((new ReflectionClass(ExecutionStarted::class))->newInstanceWithoutConstructor());
+        $this->assertCount(0, InMemoryStorageManager::spans());
+
+        InMemoryStorageManager::spans()->append('span');
+        (new ResetStorageAfterTest())->notify((new ReflectionClass(Finished::class))->newInstanceWithoutConstructor());
+        $this->assertCount(0, InMemoryStorageManager::spans());
+    }
+
+    public function test_no_subscribers_when_storage_is_kept(): void
+    {
+        $parameters = ParameterCollection::fromArray([Extension::RESET_STORAGE => 'false']);
+
+        $this->assertSame([], Extension::subscribers($parameters));
+    }
+
+    /**
+     * PHPUnit accepts no subscribers once the tests run, so this only covers an extension that
+     * registers none. The other tests of this class cover the one PHPUnit loaded.
+     *
+     * @psalm-suppress InternalClass,InternalMethod The running configuration has no public accessor
+     */
+    public function test_bootstrap_without_subscribers(): void
+    {
+        $this->expectNotToPerformAssertions();
+
+        (new Extension())->bootstrap(
+            Registry::get(),
+            new Facade(),
+            ParameterCollection::fromArray([Extension::RESET_STORAGE => 'false']),
+        );
     }
 }
