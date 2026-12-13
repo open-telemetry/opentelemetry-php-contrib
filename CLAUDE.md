@@ -44,9 +44,11 @@ Each sub-project has its own generated workflow, `.github/workflows/project-<slu
 
 ## Changelogs
 
-Each split package has a `CHANGELOG.md`, which dev-tools reads to pick the next version and write the release notes. When a change affects a package's users, add an entry under `Unreleased` in that package's changelog, in the same PR, following the sections in `CONTRIBUTING.md`. End each entry with the PR link. Put a raised PHP or dependency minimum under `Breaking changes`. Skip tests, CI, tooling and internal refactoring.
+Each split package has a `CHANGELOG.md`, which dev-tools reads to pick the next version and write the release notes. PRs don't edit it. When a change affects a package's users, add a changelog fragment to that package's `.changelog/` directory, in the same PR, named after the branch: `src/Instrumentation/Laravel/.changelog/route-span-name.md`. A fragment holds the `###` sections and `- ` entries that would go under `Unreleased`, following the sections in `CONTRIBUTING.md`, with no PR link. A change to several packages gets a fragment in each. Put a raised PHP or dependency minimum under `Breaking changes`. Skip tests, CI, tooling and internal refactoring.
 
-`.github/workflows/changelog.yml` runs dev-tools' `changelog:check` on pull requests, unless the PR has the `skip-changelog` label. It installs only dev-tools, not the monorepo's dependencies. Run `make changelog` to list the packages changed since `origin/main` and whether each has an entry.
+At release, `release:prep` moves each package's fragments into its `CHANGELOG.md` with the PR links, and deletes them. Entries already under `Unreleased` stay there and are released with them. Don't add or reword entries in a `CHANGELOG.md`, as the check fails it. A deliberate correction, such as a typo, needs the `skip-changelog` label.
+
+`.github/workflows/changelog.yml` runs dev-tools' `changelog:check` on pull requests, unless the PR has the `skip-changelog` label. It fails a package whose source changed without a fragment, a fragment that doesn't parse, and a new fragment in a package whose `.gitattributes` lacks `/.changelog export-ignore`. A new package needs that line. The workflow installs only dev-tools, not the monorepo's dependencies. Run `make changelog` to check the changes since `origin/main`.
 
 ## Architecture
 

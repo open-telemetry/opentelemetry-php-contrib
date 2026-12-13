@@ -1,22 +1,32 @@
 ### Changelog
 
-Each package under `src/` has a `CHANGELOG.md`. If your change affects a package's users, add an entry under
-`Unreleased`. Use the `Breaking changes`, `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` or `Security` heading,
-and end the entry with a link to your pull request. Say what changed for the user and what they need to do, if
-anything. Put anything that can break existing code or configuration under `Breaking changes`, including a raised PHP
-or dependency minimum.
+Each package under `src/` has a `CHANGELOG.md`, but pull requests don't edit it. If your change affects a package's
+users, add a changelog fragment to the package's `.changelog/` directory instead. Name it after your branch, such as
+`src/Instrumentation/Laravel/.changelog/route-span-name.md`. It holds your entries as they would appear under
+`Unreleased`:
 
-A change that touches several packages gets an entry in each one it affects. Tests, CI, tooling and internal
-refactoring don't need an entry.
+```markdown
+### Fixed
+
+- The server span is named after the route, not the URI.
+```
+
+Use the `Breaking changes`, `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed` or `Security` heading, each with
+at least one `- ` entry. Don't link to your pull request, as the release adds the link. Say what changed for the user
+and what they need to do, if anything. Put anything that can break existing code or configuration under
+`Breaking changes`, including a raised PHP or dependency minimum.
+
+A change that touches several packages gets a fragment in each one it affects. Tests, CI, tooling and internal
+refactoring don't need one.
 
 The headings decide the next release. `Fixed` or `Security` alone make a patch release. Any other heading makes a
-minor release.
+minor release. The release moves each package's fragments into its `CHANGELOG.md` and deletes them.
 
-A check flags a pull request that changes a package's `.php` files or `composer.json` without an entry under
-`Unreleased`, or adds an entry that doesn't link to the pull request. Changes under `tests/` or `examples/`, and to the
-per-project tool configs, don't need an entry. If no entry is needed, a maintainer adds the `skip-changelog` label. To
-run the check locally, use `make changelog`. The rules are in the
-[dev-tools README](https://github.com/opentelemetry-php/dev-tools#check-changelogs-in-a-pull-request).
+A check flags a pull request that changes a package's `.php` files or `composer.json` without a fragment, or that
+adds an entry to `CHANGELOG.md` instead of a fragment. Changes under `tests/` or `examples/`, and to the per-project
+tool configs, don't need a fragment. If no fragment is needed, or a `CHANGELOG.md` edit is deliberate, such as fixing
+a typo, a maintainer adds the `skip-changelog` label. To run the check locally, use `make changelog`. The rules are in
+the [dev-tools README](https://github.com/opentelemetry-php/dev-tools#write-a-changelog-fragment).
 
 ### Maintainers
 

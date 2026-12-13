@@ -10,7 +10,7 @@ permissions:
 
 env:
   # renovate: datasource=packagist depName=open-telemetry/dev-tools
-  DEV_TOOLS_VERSION: '0.3'
+  DEV_TOOLS_VERSION: '0.4'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
@@ -40,6 +40,4 @@ jobs:
         run: composer create-project --no-dev --prefer-dist --no-progress open-telemetry/dev-tools "$RUNNER_TEMP/dev-tools" "$DEV_TOOLS_VERSION"
 
       - name: Check changelogs
-        env:
-          PR: ${{ github.event.pull_request.number }}
-        run: '"$RUNNER_TEMP/dev-tools/bin/otel" changelog:check --pr="$PR" HEAD^1 HEAD'
+        run: '"$RUNNER_TEMP/dev-tools/bin/otel" changelog:check HEAD^1 HEAD'
