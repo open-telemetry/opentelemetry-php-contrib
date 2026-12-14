@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OpenTelemetry\TestUtils\Tests\Unit\PHPUnit;
 
 use InvalidArgumentException;
+use LogicException;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\SDK\Common\Export\InMemoryStorageManager;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
@@ -129,24 +130,71 @@ class ExtensionTest extends TestCase
     }
 
     /**
-     * PHPUnit does not load extensions in the process of an isolated test, so the SDK is loaded here
-     * for the first time.
+     * PHPUnit does not load extensions in the process of an isolated test, so boot() does its work
+     * here. The process inherits the OTEL_* variables of this one, though, and the SDK loads itself
+     * from them: {@see self::test_boot_loads_the_sdk()} shows that boot() loads it.
      */
     #[RunInSeparateProcess]
     #[PreserveGlobalState(false)]
-    public function test_boot_loads_the_sdk_once(): void
+    public function test_boot_sets_the_environment_once(): void
     {
         InMemorySdk::boot(['OTEL_PHP_LOGS_PROCESSOR' => 'batch']);
-        InMemorySdk::boot(['OTEL_PHP_LOGS_PROCESSOR' => 'ignored', 'OTEL_TRACES_EXPORTER' => 'ignored']);
+        // The same values again, or none, change nothing.
+        InMemorySdk::boot(['OTEL_PHP_LOGS_PROCESSOR' => 'batch']);
+        InMemorySdk::boot();
 
         $expected = ['OTEL_PHP_LOGS_PROCESSOR' => 'batch'] + InMemorySdk::ENVIRONMENT;
         foreach ($expected as $variable => $value) {
             $this->assertSame($value, getenv($variable), $variable);
             $this->assertSame($value, $_SERVER[$variable] ?? null, $variable);
         }
+    }
 
-        Globals::tracerProvider()->getTracer('test')->spanBuilder('one')->startSpan()->end();
-        $this->assertCount(1, InMemoryStorageManager::spans());
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
+    public function test_boot_refuses_other_values_once_the_sdk_is_loaded(): void
+    {
+        InMemorySdk::boot();
+
+        try {
+            InMemorySdk::boot(['OTEL_PHP_TRACES_PROCESSOR' => 'batch']);
+            $this->fail('boot() should have thrown');
+        } catch (LogicException $exception) {
+            $this->assertStringContainsString('already loaded with OTEL_PHP_TRACES_PROCESSOR=simple', $exception->getMessage());
+            $this->assertStringContainsString('OTEL_PHP_TRACES_PROCESSOR=batch', $exception->getMessage());
+        }
+        $this->assertSame('simple', getenv('OTEL_PHP_TRACES_PROCESSOR'));
+    }
+
+    /**
+     * In a process with no OTEL_* variable, where the SDK does not load itself.
+     */
+    public function test_boot_loads_the_sdk(): void
+    {
+        $this->assertSame('0', $this->exportASpan());
+        $this->assertSame('1', $this->exportASpan('boot'));
+    }
+
+    private function exportASpan(string ...$arguments): string
+    {
+        $environment = array_filter(
+            getenv(),
+            static fn (string $variable): bool => !str_starts_with($variable, 'OTEL_'),
+            ARRAY_FILTER_USE_KEY,
+        );
+        $process = proc_open(
+            [PHP_BINARY, dirname(__DIR__, 2) . '/Fixtures/export-a-span.php', ...$arguments],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            null,
+            $environment,
+        );
+        $this->assertIsResource($process);
+        $output = stream_get_contents($pipes[1]);
+        $errors = stream_get_contents($pipes[2]);
+        $this->assertSame(0, proc_close($process), (string) $errors);
+
+        return (string) $output;
     }
 
     public function test_subscribers_reset_storage(): void

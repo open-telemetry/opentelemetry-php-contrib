@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\TestUtils;
 
+use LogicException;
 use Nevay\SPI\ServiceLoader;
 use OpenTelemetry\API\Configuration\Config\ComponentProvider;
 use OpenTelemetry\SDK\Common\Export\InMemoryStorageManager;
@@ -36,19 +37,37 @@ final class InMemorySdk
         'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
     ];
 
-    private static bool $booted = false;
+    /** @var array<string, string>|null the environment the SDK was loaded with, once it is loaded */
+    private static ?array $booted = null;
 
     /**
      * Any other OTEL_* variable has to be set before this is called.
      *
+     * The SDK is loaded once. A later call does nothing, unless it asks for values other than those
+     * the SDK was loaded with, which it cannot have.
+     *
      * @param array<string, string> $environment Values to use in place of those in {@see self::ENVIRONMENT}
+     *
+     * @throws LogicException when the SDK is already loaded with other values than those asked for
      */
     public static function boot(array $environment = []): void
     {
-        if (self::$booted) {
+        if (self::$booted !== null) {
+            $refused = array_diff_assoc($environment, self::$booted);
+            if ($refused !== []) {
+                $variable = array_key_first($refused);
+
+                throw new LogicException(sprintf(
+                    'The SDK is already loaded with %s=%s, and cannot be loaded again with %1$s=%s.'
+                    . ' bootstrap-phpunit.php loads it with the default values, before the extension is given its parameters.',
+                    $variable,
+                    self::$booted[$variable] ?? '',
+                    $refused[$variable],
+                ));
+            }
+
             return;
         }
-        self::$booted = true;
 
         // For tests that wish to capture in-memory data when using the OTEL_CONFIG_FILE.
         ServiceLoader::register(ComponentProvider::class, InMemoryLogRecordExporter::class);
@@ -57,13 +76,17 @@ final class InMemorySdk
 
         // The SDK reads $_SERVER before getenv(), so a variable of the real environment would
         // otherwise win over putenv().
-        foreach (array_replace(self::ENVIRONMENT, $environment) as $variable => $value) {
+        $environment = array_replace(self::ENVIRONMENT, $environment);
+        foreach ($environment as $variable => $value) {
             putenv("{$variable}={$value}");
             $_SERVER[$variable] = $value;
         }
 
         // Finally, ensure that the SDK loads with the updated env vars and SPI test components.
         SdkAutoloader::autoload();
+
+        // Only now: a call after one that failed tries again.
+        self::$booted = $environment;
     }
 
     /**

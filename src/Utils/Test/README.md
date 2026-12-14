@@ -82,6 +82,10 @@ same way, always with the values above, but doesn't empty the storage, and takes
 PHPUnit 10 calls data providers before it loads extensions. PHPUnit 11 and higher load extensions first.
 If a data provider uses the SDK and you run PHPUnit 10, set the bootstrap file as well as the extension.
 
+The SDK is loaded once, by whichever comes first. With both set, that is the bootstrap file, with the values
+above, and the extension then only empties the storage. Its variable parameters cannot take effect any more,
+so the extension fails with a message when one of them asks for a different value.
+
 ### TestState
 
 The `TestState` trait gives a test class the `$spanStorage`, `$metricsStorage` and `$logStorage`
@@ -92,7 +96,8 @@ it afterwards. It also empties the storage after each test, for test suites that
 
 * PHP 8.1 or higher
 * OpenTelemetry SDK and API (for testing)
-* PHPUnit 9.5 or higher. The PHPUnit extension and `TestState` need PHPUnit 10 or higher
+* PHPUnit 9.5 or higher. The PHPUnit extension and `TestState` need PHPUnit 10 or higher. This package's own
+  tests run on PHPUnit 10 and 11, so the trait and the bootstrap file are no longer tested on PHPUnit 9
 
 ## Usage
 
