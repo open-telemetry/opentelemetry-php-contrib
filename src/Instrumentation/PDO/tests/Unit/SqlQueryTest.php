@@ -148,4 +148,26 @@ final class SqlQueryTest extends TestCase
         $this->assertTrue(mb_check_encoding(SqlQuery::literal("SELECT {$latin1} FROM t", null)->text, 'UTF-8'));
         $this->assertTrue(mb_check_encoding(SqlQuery::parameterized("SELECT '{$latin1}' FROM t", null)->text, 'UTF-8'));
     }
+
+    /**
+     * The limits of PCRE can stop a query from being read. Nothing in it is then known to be safe.
+     */
+    public function test_query_that_cannot_be_read_is_not_reported(): void
+    {
+        $jit = ini_set('pcre.jit', '0');
+        $limit = ini_set('pcre.backtrack_limit', '1');
+
+        try {
+            $literal = SqlQuery::literal("SELECT 'secret' FROM t", null);
+            $parameterized = SqlQuery::parameterized('SELECT * FROM t WHERE a = ?', null);
+        } finally {
+            ini_set('pcre.jit', (string) $jit);
+            ini_set('pcre.backtrack_limit', (string) $limit);
+        }
+
+        $this->assertSame('?', $literal->text);
+        $this->assertNull($literal->summary);
+        $this->assertNull($parameterized->summary);
+        $this->assertSame('SELECT ?', SqlQuery::literal("SELECT 'secret'", null)->text);
+    }
 }

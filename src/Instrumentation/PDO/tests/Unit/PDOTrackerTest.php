@@ -7,6 +7,7 @@ namespace OpenTelemetry\Tests\Instrumentation\PDO\Unit;
 use OpenTelemetry\Contrib\Instrumentation\PDO\PDOTracker;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
+use OpenTelemetry\Tests\Instrumentation\PDO\Fixtures\StubPDO;
 use OpenTelemetry\TestUtils\TestState;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -222,6 +223,21 @@ class PDOTrackerTest extends TestCase
                     DbAttributes::DB_NAMESPACE => 'demodb',
                 ],
             ],
+            'parameter that is empty' => [
+                'mysql:host=localhost;;dbname=test;',
+                [
+                    DbAttributes::DB_SYSTEM_NAME => 'mysql',
+                    ServerAttributes::SERVER_ADDRESS => 'localhost',
+                    DbAttributes::DB_NAMESPACE => 'test',
+                ],
+            ],
+            'parameter without a value' => [
+                'mysql:host=;port=;dbname=test',
+                [
+                    DbAttributes::DB_SYSTEM_NAME => 'mysql',
+                    DbAttributes::DB_NAMESPACE => 'test',
+                ],
+            ],
             'an alias for a DSN' => ['mydb', []],
             'no DSN' => ['', []],
         ];
@@ -232,6 +248,42 @@ class PDOTrackerTest extends TestCase
         $tracker = new PDOTracker();
 
         $this->assertSame([DbAttributes::DB_SYSTEM_NAME => 'sqlite'], $tracker->trackedAttributesForPdo(new \PDO('sqlite::memory:')));
+    }
+
+    public function testDriverThatDoesNotGiveItsNameIsKnownByItsDsn(): void
+    {
+        $tracker = new PDOTracker();
+
+        $this->assertSame(
+            [DbAttributes::DB_SYSTEM_NAME => 'postgresql', ServerAttributes::SERVER_ADDRESS => 'db.example', DbAttributes::DB_NAMESPACE => 'test'],
+            $tracker->trackPdoAttributes(new StubPDO(null), 'pgsql:host=db.example;port=5432;dbname=test'),
+        );
+        $this->assertSame([DbAttributes::DB_SYSTEM_NAME => 'other_sql'], $tracker->trackPdoAttributes(new StubPDO(null), 'mydb'));
+    }
+
+    public function testMariaDbIsToldApartByTheVersionOfTheServer(): void
+    {
+        $tracker = new PDOTracker();
+        $dsn = 'mysql:host=db.example;port=3306';
+
+        $this->assertSame(
+            [DbAttributes::DB_SYSTEM_NAME => 'mariadb', ServerAttributes::SERVER_ADDRESS => 'db.example'],
+            $tracker->trackPdoAttributes(new StubPDO('mysql', '5.5.5-10.11.6-MariaDB-1:10.11.6+maria~ubu2204'), $dsn),
+        );
+        $this->assertSame(
+            [DbAttributes::DB_SYSTEM_NAME => 'mysql', ServerAttributes::SERVER_ADDRESS => 'db.example'],
+            $tracker->trackPdoAttributes(new StubPDO('mysql', '8.4.3'), $dsn),
+        );
+    }
+
+    public function testServerThatDoesNotGiveItsVersionIsMySql(): void
+    {
+        $tracker = new PDOTracker();
+
+        $this->assertSame(
+            [DbAttributes::DB_SYSTEM_NAME => 'mysql', ServerAttributes::SERVER_ADDRESS => 'db.example'],
+            $tracker->trackPdoAttributes(new StubPDO('mysql'), 'mysql:host=db.example'),
+        );
     }
 
     public function testStatementThatIsNotTrackedHasItsLiteralsReplaced(): void
