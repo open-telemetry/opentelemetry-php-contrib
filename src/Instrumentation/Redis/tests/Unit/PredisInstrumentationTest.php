@@ -95,6 +95,31 @@ final class PredisInstrumentationTest extends TestCase
         $this->assertFalse($span->getAttributes()->has('server.address'));
     }
 
+    /**
+     * A client can throw when it is asked for its connection: an aggregate connection that has no
+     * node to give, for one.
+     */
+    public function test_a_transaction_whose_client_cannot_give_its_connection_has_no_endpoint(): void
+    {
+        $client = $this->createStub(Client::class);
+        $client->method('getConnection')->willThrowException(new RuntimeException('No connections available in the pool'));
+        $transaction = (new ReflectionClass(MultiExec::class))->newInstanceWithoutConstructor();
+        $queue = MultiExec::class . '::executeCommand';
+        $execute = MultiExec::class . '::execute';
+
+        $this->hooks->pre(MultiExec::class . '::__construct', $transaction, [$client]);
+        $this->hooks->post($queue, $transaction, [new RawCommand('SET', ['a', '1'])], $transaction);
+        $this->hooks->post($queue, $transaction, [new RawCommand('INCR', ['b'])], $transaction);
+        $this->hooks->pre($execute, $transaction);
+        $this->hooks->post($execute, $transaction, result: ['OK', 1]);
+
+        $span = $this->span();
+        $this->assertSame('MULTI', $span->getName());
+        $this->assertSame('SET a ?; INCR b', $span->getAttributes()->get('db.query.text'));
+        $this->assertFalse($span->getAttributes()->has('server.address'));
+        $this->assertSame(StatusCode::STATUS_UNSET, $span->getStatus()->getCode());
+    }
+
     public function test_the_end_of_a_transaction_that_was_not_started_is_ignored(): void
     {
         $transaction = (new ReflectionClass(MultiExec::class))->newInstanceWithoutConstructor();

@@ -254,6 +254,16 @@ final class RedisTracerTest extends TestCase
         $this->assertCount(0, $this->spanStorage);
     }
 
+    public function test_describing_what_was_not_started_does_nothing(): void
+    {
+        $tracer = $this->tracer();
+
+        $tracer->describe(null, new Command('get', ['key']));
+        $this->assertFalse($tracer->isRecording(null));
+
+        $this->assertCount(0, $this->spanStorage);
+    }
+
     public function test_a_command_after_another_is_reported(): void
     {
         $tracer = $this->tracer();
