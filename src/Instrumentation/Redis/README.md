@@ -20,7 +20,7 @@ Creates a span for each command an application sends to Redis. One package cover
 | Client | What is hooked |
 |---|---|
 | [phpredis](https://github.com/phpredis/phpredis) (`ext-redis`), the `Redis` class | every command method |
-| [Predis](https://github.com/predis/predis) | `Client::executeCommand()` and pipelines |
+| [Predis](https://github.com/predis/predis) | `Client::executeCommand()`, pipelines and transactions |
 | [Relay](https://relay.so) (`ext-relay`), the `Relay\Relay` class | every command method |
 
 Each client is only instrumented when it is installed. `RedisCluster`, `Relay\Cluster` and other clients are not
@@ -53,10 +53,19 @@ command is reported as that command.
 With phpredis and Relay, the commands queued after `multi()` or `pipeline()` are reported when `exec()` sends them.
 A command the client does not queue, because it rejects its arguments, is left out of the batch.
 
-With Predis, a pipeline is reported as `PIPELINE`, and an atomic pipeline, `pipeline(['atomic' => true])`, as
-`MULTI`. `Client::transaction()` is not reported as a batch yet: Predis 3 sends its commands without going
-through the methods that are hooked, so it has no spans, and Predis 2 only has spans for its `MULTI` and `EXEC`.
-`Client::executeRaw()` is not reported either.
+With Predis, a pipeline is reported as `PIPELINE`. An atomic pipeline, `pipeline(['atomic' => true])`, and a
+transaction, `transaction()`, are reported as `MULTI`:
+
+- A transaction given a callback is one span that covers the callback, since Predis sends each command as the
+  callback queues it. The span starts as `MULTI`, and is given its name, query text and batch size once the
+  commands are known, so a sampler does not see them.
+- A transaction whose commands are queued before `execute()` is one span for `execute()`. Predis 2 sends `MULTI`
+  through the client when the first command is queued, which is a span of its own.
+- A command that a transaction sends at once, before `multi()` in a check-and-set transaction, is not part of
+  the batch. With Predis 3 it has no span.
+- `discard()` drops the queued commands, and is not reported with Predis 3.
+
+`Client::executeRaw()` is not reported.
 
 Only the first 16 commands of a batch are read for its query text. The others are counted, for
 `db.operation.batch.size`.

@@ -42,6 +42,14 @@ final class BatchBuilder
     }
 
     /**
+     * How many commands were added.
+     */
+    public function size(): int
+    {
+        return $this->size;
+    }
+
+    /**
      * @param string $type {@see Batch::PIPELINE} or {@see Batch::MULTI}
      */
     public function build(string $type): Batch

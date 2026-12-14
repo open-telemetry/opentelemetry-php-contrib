@@ -20,6 +20,8 @@ use Predis\Connection\ConnectionInterface;
 use Predis\Connection\NodeConnectionInterface;
 use Predis\Pipeline\Pipeline;
 use Predis\Response\Error;
+use Predis\Transaction\MultiExec;
+use ReflectionClass;
 use RuntimeException;
 
 /**
@@ -68,9 +70,56 @@ final class PredisInstrumentationTest extends TestCase
         $this->assertNotSame([], $hooks->hooked());
     }
 
-    public function test_it_hooks_commands_and_pipelines(): void
+    public function test_it_hooks_commands_pipelines_and_transactions(): void
     {
-        $this->assertSame([self::EXECUTE, self::PIPELINE], $this->hooks->hooked());
+        $this->assertSame([
+            self::EXECUTE,
+            self::PIPELINE,
+            MultiExec::class . '::__construct',
+            MultiExec::class . '::executeCommand',
+            MultiExec::class . '::discard',
+            MultiExec::class . '::execute',
+        ], $this->hooks->hooked());
+    }
+
+    public function test_a_transaction_whose_client_is_not_known_has_no_endpoint(): void
+    {
+        $transaction = (new ReflectionClass(MultiExec::class))->newInstanceWithoutConstructor();
+        $method = MultiExec::class . '::execute';
+
+        $this->hooks->pre($method, $transaction);
+        $this->hooks->post($method, $transaction);
+
+        $span = $this->span();
+        $this->assertSame('MULTI', $span->getName());
+        $this->assertFalse($span->getAttributes()->has('server.address'));
+    }
+
+    public function test_the_end_of_a_transaction_that_was_not_started_is_ignored(): void
+    {
+        $transaction = (new ReflectionClass(MultiExec::class))->newInstanceWithoutConstructor();
+
+        $this->hooks->post(MultiExec::class . '::execute', $transaction);
+
+        $this->assertCount(0, $this->spanStorage);
+    }
+
+    public function test_a_command_a_transaction_sends_at_once_is_not_queued(): void
+    {
+        $transaction = (new ReflectionClass(MultiExec::class))->newInstanceWithoutConstructor();
+        $queue = MultiExec::class . '::executeCommand';
+        $execute = MultiExec::class . '::execute';
+
+        $this->hooks->post($queue, $transaction, [new RawCommand('GET', ['watched'])], 'a value');
+        $this->hooks->post($queue, $transaction, [new RawCommand('SET', ['a', '1'])], null, new RuntimeException('Aborted'));
+        $this->hooks->post($queue, $transaction, ['not a command'], $transaction);
+        $this->hooks->post($queue, $transaction, [new RawCommand('SET', ['b', '2'])], $transaction);
+        $this->hooks->pre($execute, $transaction);
+        $this->hooks->post($execute, $transaction);
+
+        $span = $this->span();
+        $this->assertSame('SET', $span->getName());
+        $this->assertSame('SET b ?', $span->getAttributes()->get('db.query.text'));
     }
 
     public function test_a_call_without_a_command_is_ignored(): void

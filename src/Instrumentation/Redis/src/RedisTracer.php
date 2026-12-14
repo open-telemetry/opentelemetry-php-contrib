@@ -97,10 +97,7 @@ final class RedisTracer
             ->setParent($parent)
             ->setSpanKind(SpanKind::KIND_CLIENT)
             ->setAttribute(DbAttributes::DB_SYSTEM_NAME, DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_REDIS)
-            ->setAttribute(DbAttributes::DB_OPERATION_NAME, $operation->name())
-            ->setAttribute(DbAttributes::DB_OPERATION_BATCH_SIZE, $operation->batchSize())
-            ->setAttribute(DbAttributes::DB_STORED_PROCEDURE_NAME, $operation->storedProcedureName())
-            ->setAttribute(DbAttributes::DB_QUERY_TEXT, $this->configuration->captureQueryText ? $operation->queryText() : null)
+            ->setAttributes($this->operationAttributes($operation))
             ->setAttributes(self::endpointAttributes($endpoint))
             ->setAttribute(CodeAttributes::CODE_FUNCTION_NAME, $function)
             ->setAttribute(CodeAttributes::CODE_FILE_PATH, $filename)
@@ -108,6 +105,37 @@ final class RedisTracer
             ->startSpan();
 
         return Context::storage()->attach($span->storeInContext($parent)->with(self::inOperation(), true));
+    }
+
+    /**
+     * Describes a span that has started with the operation it turned out to be. For a client that
+     * only knows what it sends once it has sent it: a transaction given as a callback queues its
+     * commands while it runs.
+     *
+     * The span is renamed. A sampler has only seen what {@see self::start()} was given.
+     */
+    public function describe(?ContextStorageScopeInterface $scope, Operation $operation): void
+    {
+        if ($scope === null) {
+            return;
+        }
+
+        Span::fromContext($scope->context())
+            ->updateName($operation->name())
+            ->setAttributes($this->operationAttributes($operation));
+    }
+
+    /**
+     * @return array<non-empty-string, string|int|null>
+     */
+    private function operationAttributes(Operation $operation): array
+    {
+        return [
+            DbAttributes::DB_OPERATION_NAME => $operation->name(),
+            DbAttributes::DB_OPERATION_BATCH_SIZE => $operation->batchSize(),
+            DbAttributes::DB_STORED_PROCEDURE_NAME => $operation->storedProcedureName(),
+            DbAttributes::DB_QUERY_TEXT => $this->configuration->captureQueryText ? $operation->queryText() : null,
+        ];
     }
 
     /**

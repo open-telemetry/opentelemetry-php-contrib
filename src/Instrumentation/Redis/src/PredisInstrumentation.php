@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Contrib\Instrumentation\Redis;
 
+use Closure;
 use Nevay\SPI\ServiceProviderDependency\ExtensionDependency;
 use Nevay\SPI\ServiceProviderDependency\PackageDependency;
 use OpenTelemetry\API\Configuration\ConfigProperties;
@@ -12,12 +13,14 @@ use OpenTelemetry\API\Instrumentation\AutoInstrumentation\HookManagerInterface;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Instrumentation;
 use OpenTelemetry\Context\ContextStorageScopeInterface;
 use Predis\Client;
+use Predis\ClientInterface;
 use Predis\Command\CommandInterface;
 use Predis\Connection\ConnectionInterface;
 use Predis\Connection\NodeConnectionInterface;
 use Predis\Pipeline\Atomic;
 use Predis\Pipeline\Pipeline;
 use Predis\Response\ErrorInterface;
+use Predis\Transaction\MultiExec;
 use Throwable;
 use WeakMap;
 
@@ -28,8 +31,12 @@ use WeakMap;
  * them. A pipeline writes its commands to the connection itself, in `executePipeline()`, and is
  * reported as one batch.
  *
- * `Client::transaction()` and `Client::executeRaw()` also write to the connection themselves, and
- * are not reported yet.
+ * A transaction, `Client::transaction()`, sends its commands as they are queued, without going
+ * through the client. It is reported as one batch, on `MultiExec::execute()`. Given a callback,
+ * `execute()` runs it, so the span covers the commands being queued and is described once they are
+ * known. Without one, the commands are queued before `execute()`, and the span covers `EXEC`.
+ *
+ * `Client::executeRaw()` also writes to the connection itself, and is not reported yet.
  *
  * SPI only loads this class when Predis is installed, with `ext-opentelemetry`.
  */
@@ -48,7 +55,7 @@ final class PredisInstrumentation implements Instrumentation
      * the end of the call around it: Predis calls `executeCommand()` from within itself, to send
      * `EVAL` when Redis does not know a script.
      *
-     * @var WeakMap<object, list<array{?ContextStorageScopeInterface, ?object, ?string}>>
+     * @var WeakMap<object, list<array{?ContextStorageScopeInterface, ?object, ?string, int}>>
      */
     private WeakMap $calls;
 
@@ -60,10 +67,26 @@ final class PredisInstrumentation implements Instrumentation
      */
     private WeakMap $selected;
 
+    /**
+     * The client of each transaction. A transaction does not give its client away.
+     *
+     * @var WeakMap<object, ClientInterface>
+     */
+    private WeakMap $clients;
+
+    /**
+     * The commands each transaction has queued, and the database the last `SELECT` among them selects.
+     *
+     * @var WeakMap<object, array{BatchBuilder, ?string}>
+     */
+    private WeakMap $queued;
+
     public function __construct()
     {
         $this->calls = new WeakMap();
         $this->selected = new WeakMap();
+        $this->clients = new WeakMap();
+        $this->queued = new WeakMap();
     }
 
     /** @psalm-suppress ArgumentTypeCoercion,InvalidArgument The hooks declare the class they are registered for. */
@@ -80,9 +103,9 @@ final class PredisInstrumentation implements Instrumentation
             if (!is_object($client)) {
                 return;
             }
-            /** @var list<array{?ContextStorageScopeInterface, ?object, ?string}> $calls */
+            /** @var list<array{?ContextStorageScopeInterface, ?object, ?string, int}> $calls */
             $calls = $this->calls[$client] ?? [];
-            [$scope, $connection, $database] = array_pop($calls) ?? [null, null, null];
+            [$scope, $connection, $database] = array_pop($calls) ?? [null, null, null, 0];
             if ($calls === []) {
                 unset($this->calls[$client]);
             } else {
@@ -167,13 +190,125 @@ final class PredisInstrumentation implements Instrumentation
             },
             postHook: $postHook,
         );
+
+        $this->registerTransaction($hookManager, $tracer, $postHook);
     }
 
-    private function push(object $client, ?ContextStorageScopeInterface $scope, ?object $connection = null, ?string $database = null): void
+    /**
+     * @param Closure(mixed, array, mixed, ?Throwable): void $end the post-hook that ends a call
+     *
+     * @psalm-suppress ArgumentTypeCoercion,InvalidArgument The hooks declare the class they are registered for.
+     */
+    private function registerTransaction(HookManagerInterface $hookManager, RedisTracer $tracer, Closure $end): void
     {
-        /** @var list<array{?ContextStorageScopeInterface, ?object, ?string}> $calls */
+        /** @psalm-suppress UnusedClosureParam */
+        $hookManager->hook(
+            MultiExec::class,
+            '__construct',
+            preHook: function (MultiExec $transaction, array $params): void {
+                $client = $params[0] ?? null;
+                if ($client instanceof ClientInterface) {
+                    $this->clients[$transaction] = $client;
+                }
+            },
+        );
+
+        /** @psalm-suppress UnusedClosureParam */
+        $hookManager->hook(
+            MultiExec::class,
+            'executeCommand',
+            postHook: function (MultiExec $transaction, array $params, mixed $response, ?Throwable $exception): void {
+                $command = $params[0] ?? null;
+                // The transaction returns itself for a command Redis queued. A command it sent
+                // at once, before MULTI, gets its own response.
+                if ($exception !== null || $response !== $transaction || !$command instanceof CommandInterface) {
+                    return;
+                }
+
+                [$commands, $database] = $this->queued[$transaction] ?? [new BatchBuilder(), null];
+                $arguments = $command->getArguments();
+                $commands->add($command->getId(), $arguments);
+                $this->queued[$transaction] = [$commands, self::selects($command->getId(), $arguments) ?? $database];
+            },
+        );
+
+        /** @psalm-suppress UnusedClosureParam */
+        $hookManager->hook(
+            MultiExec::class,
+            'discard',
+            postHook: function (MultiExec $transaction): void {
+                unset($this->queued[$transaction]);
+            },
+        );
+
+        /** @psalm-suppress UnusedClosureParam */
+        $hookManager->hook(
+            MultiExec::class,
+            'execute',
+            preHook: function (MultiExec $transaction, array $params, string $class, string $function, ?string $filename, ?int $lineno) use ($tracer): void {
+                $connection = $this->read(fn (): mixed => ($this->clients[$transaction] ?? null)?->getConnection());
+                $connection = $connection instanceof ConnectionInterface ? $connection : null;
+                [$commands] = $this->queued[$transaction] ?? [new BatchBuilder(), null];
+
+                $this->push(
+                    $transaction,
+                    $tracer->start(
+                        $commands->build(Batch::MULTI),
+                        $connection === null ? null : $this->endpoint($connection),
+                        $class . '::' . $function,
+                        $filename,
+                        $lineno,
+                    ),
+                    $connection,
+                    null,
+                    $commands->size(),
+                );
+            },
+            postHook: function (MultiExec $transaction, array $params, mixed $response, ?Throwable $exception) use ($tracer, $end): void {
+                [$commands, $database] = $this->queued[$transaction] ?? [new BatchBuilder(), null];
+                unset($this->queued[$transaction]);
+
+                /** @var list<array{?ContextStorageScopeInterface, ?object, ?string, int}> $calls */
+                $calls = $this->calls[$transaction] ?? [];
+                $last = array_key_last($calls);
+                if ($last !== null) {
+                    // The commands a callback queued were not known when the span started.
+                    if ($commands->size() !== $calls[$last][3]) {
+                        $tracer->describe($calls[$last][0], $commands->build(Batch::MULTI));
+                    }
+                    $calls[$last][2] = $database;
+                    $this->calls[$transaction] = $calls;
+                }
+
+                $end($transaction, $params, $response, $exception);
+            },
+        );
+    }
+
+    /**
+     * A client can throw when it is asked for its connection.
+     *
+     * @template T
+     * @param callable(): T $read
+     * @return T|null
+     */
+    private function read(callable $read): mixed
+    {
+        try {
+            return $read();
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * @param int $queued how many commands the call knew of when it started
+     */
+    private function push(object $client, ?ContextStorageScopeInterface $scope, ?object $connection = null, ?string $database = null, int $queued = 0): void
+    {
+        /** @var list<array{?ContextStorageScopeInterface, ?object, ?string, int}> $calls */
         $calls = $this->calls[$client] ?? [];
-        $calls[] = [$scope, $connection, $database];
+        $calls[] = [$scope, $connection, $database, $queued];
         $this->calls[$client] = $calls;
     }
 

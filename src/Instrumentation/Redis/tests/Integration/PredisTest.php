@@ -10,6 +10,8 @@ use OpenTelemetry\TestUtils\TestState;
 use PHPUnit\Framework\TestCase;
 use Predis\Client;
 use Predis\Response\ServerException;
+use Predis\Transaction\MultiExec;
+use RuntimeException;
 
 final class PredisTest extends TestCase
 {
@@ -168,6 +170,183 @@ final class PredisTest extends TestCase
         $this->assertSame('PIPELINE SET', $span->getName());
         $this->assertSame(200, $span->getAttributes()->get('db.operation.batch.size'));
         $this->assertSame(16, substr_count((string) $span->getAttributes()->get('db.query.text'), 'SET key:'));
+    }
+
+    public function test_a_transaction_given_a_callback_is_one_batch(): void
+    {
+        $responses = $this->client->transaction(static function ($transaction): void {
+            $transaction->set('a', '1');
+            $transaction->incr('a');
+        });
+
+        $this->assertCount(2, (array) $responses);
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->span(0);
+        $this->assertSame('MULTI', $span->getName());
+        $this->assertSame('MULTI', $span->getAttributes()->get('db.operation.name'));
+        $this->assertSame(2, $span->getAttributes()->get('db.operation.batch.size'));
+        $this->assertSame('SET a ?; INCR a', $span->getAttributes()->get('db.query.text'));
+        $this->assertSame('3', $span->getAttributes()->get('db.namespace'));
+        $this->assertSame(getenv('REDIS_HOST') ?: 'localhost', $span->getAttributes()->get('server.address'));
+        $this->assertSame(MultiExec::class . '::execute', $span->getAttributes()->get('code.function.name'));
+        $this->assertSame(StatusCode::STATUS_UNSET, $span->getStatus()->getCode());
+    }
+
+    public function test_a_transaction_of_the_same_command_is_named_after_it(): void
+    {
+        $this->client->transaction(static function ($transaction): void {
+            $transaction->set('a', '1');
+            $transaction->set('b', '2');
+        });
+
+        $this->assertSame('MULTI SET', $this->span($this->lastSpan())->getName());
+    }
+
+    public function test_a_transaction_of_one_command_is_reported_as_that_command(): void
+    {
+        $this->client->transaction(static function ($transaction): void {
+            $transaction->set('a', '1');
+        });
+
+        $span = $this->span($this->lastSpan());
+        $this->assertSame('SET', $span->getName());
+        $this->assertFalse($span->getAttributes()->has('db.operation.batch.size'));
+    }
+
+    public function test_a_transaction_queued_before_it_is_executed_is_one_batch(): void
+    {
+        $transaction = $this->client->transaction();
+        $this->assertInstanceOf(MultiExec::class, $transaction);
+        $transaction->set('a', '1');
+        $transaction->incr('a');
+        $queued = count($this->spanStorage);
+        $transaction->execute();
+
+        $this->assertCount($queued + 1, $this->spanStorage);
+        $span = $this->span($this->lastSpan());
+        $this->assertSame('MULTI', $span->getName());
+        $this->assertSame(2, $span->getAttributes()->get('db.operation.batch.size'));
+        $this->assertSame('SET a ?; INCR a', $span->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_each_transaction_of_a_client_is_its_own_batch(): void
+    {
+        $first = $this->client->transaction();
+        $this->assertInstanceOf(MultiExec::class, $first);
+        $first->set('a', '1');
+        $first->set('b', '1');
+        $first->exec();
+        $second = $this->client->transaction();
+        $this->assertInstanceOf(MultiExec::class, $second);
+        $second->incr('a');
+        $second->get('a');
+        $second->get('b');
+        $second->exec();
+
+        $batches = array_values(array_filter(
+            $this->spanStorage->getArrayCopy(),
+            static fn (ImmutableSpan $span): bool => $span->getAttributes()->has('db.operation.batch.size'),
+        ));
+        $this->assertCount(2, $batches);
+        $this->assertSame('SET a ?; SET b ?', $batches[0]->getAttributes()->get('db.query.text'));
+        $this->assertSame('INCR a; GET a; GET b', $batches[1]->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_a_discarded_transaction_reports_no_batch(): void
+    {
+        $transaction = $this->client->transaction();
+        $this->assertInstanceOf(MultiExec::class, $transaction);
+        $transaction->set('old', '1');
+        $transaction->discard();
+        $transaction->set('new', '2');
+        $transaction->get('new');
+        $transaction->execute();
+
+        $span = $this->span($this->lastSpan());
+        $this->assertSame('SET new ?; GET new', $span->getAttributes()->get('db.query.text'));
+        $this->assertSame(2, $span->getAttributes()->get('db.operation.batch.size'));
+    }
+
+    public function test_a_transaction_that_fails_is_reported_with_its_error(): void
+    {
+        $this->client->set('text', 'not a number');
+        $this->spanStorage->exchangeArray([]);
+
+        try {
+            $this->client->transaction(static function ($transaction): void {
+                $transaction->incr('text');
+                $transaction->get('text');
+            });
+            $this->fail('The transaction should have thrown');
+        } catch (ServerException) {
+        }
+
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->span(0);
+        $this->assertSame('MULTI', $span->getName());
+        $this->assertSame(2, $span->getAttributes()->get('db.operation.batch.size'));
+        $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
+        $this->assertSame('ERR', $span->getAttributes()->get('db.response.status_code'));
+        $this->assertSame(ServerException::class, $span->getAttributes()->get('error.type'));
+    }
+
+    public function test_an_error_reply_returned_from_a_transaction(): void
+    {
+        $client = new Client(['host' => getenv('REDIS_HOST') ?: 'localhost', 'port' => 6379, 'database' => 3], ['exceptions' => false]);
+        $client->set('text', 'not a number');
+        $this->spanStorage->exchangeArray([]);
+
+        $client->transaction(['exceptions' => false], static function ($transaction): void {
+            $transaction->incr('text');
+            $transaction->get('text');
+        });
+
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->span(0);
+        $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
+        $this->assertSame('ERR', $span->getAttributes()->get('error.type'));
+    }
+
+    public function test_a_callback_that_throws_ends_the_span_of_its_transaction(): void
+    {
+        try {
+            $this->client->transaction(static function ($transaction): void {
+                $transaction->set('a', '1');
+
+                throw new RuntimeException('The application gave up');
+            });
+            $this->fail('The transaction should have thrown');
+        } catch (RuntimeException) {
+        }
+        $this->client->get('a');
+
+        $this->assertCount(2, $this->spanStorage);
+        $this->assertSame(StatusCode::STATUS_ERROR, $this->span(0)->getStatus()->getCode());
+        $this->assertSame(RuntimeException::class, $this->span(0)->getAttributes()->get('error.type'));
+        $this->assertSame('GET', $this->span(1)->getName());
+        $this->assertNotSame($this->span(0)->getSpanId(), $this->span(1)->getParentSpanId());
+    }
+
+    public function test_the_database_follows_a_select_in_a_transaction(): void
+    {
+        $this->client->transaction(static function ($transaction): void {
+            $transaction->select(5);
+            $transaction->get('greeting');
+        });
+        $this->client->get('greeting');
+        $this->client->select(3);
+
+        $this->assertSame('3', $this->span(0)->getAttributes()->get('db.namespace'));
+        $this->assertSame('5', $this->span(1)->getAttributes()->get('db.namespace'));
+    }
+
+    /**
+     * The index of the last span. Predis 2 sends MULTI through the client when the first command
+     * is queued, which is a span of its own when that is before the transaction is executed.
+     */
+    private function lastSpan(): int
+    {
+        return count($this->spanStorage) - 1;
     }
 
     private function span(int $index): ImmutableSpan
