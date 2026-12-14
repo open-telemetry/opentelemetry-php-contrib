@@ -1,18 +1,19 @@
 <?php
 
+/**
+ * This file must *only* be used to register SPI components, as it
+ * will be pruned automatically via the tbachert/spi plugin.
+ */
+
 declare(strict_types=1);
 
+use Nevay\SPI\ServiceLoader;
+use OpenTelemetry\API\Configuration\Config\ComponentProvider;
+use OpenTelemetry\API\Configuration\ConfigEnv\EnvComponentLoader;
+use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Instrumentation;
+use OpenTelemetry\Contrib\Instrumentation\PDO\Configuration;
 use OpenTelemetry\Contrib\Instrumentation\PDO\PDOInstrumentation;
-use OpenTelemetry\SDK\Sdk;
 
-if (class_exists(Sdk::class) && Sdk::isInstrumentationDisabled(PDOInstrumentation::NAME) === true) {
-    return;
-}
-
-if (extension_loaded('opentelemetry') === false) {
-    trigger_error('The opentelemetry extension must be loaded in order to autoload the OpenTelemetry PDO auto-instrumentation', E_USER_WARNING);
-
-    return;
-}
-
-PDOInstrumentation::register();
+ServiceLoader::register(Instrumentation::class, PDOInstrumentation::class);
+ServiceLoader::register(ComponentProvider::class, Configuration\Config\InstrumentationConfigurationPDO::class);
+ServiceLoader::register(EnvComponentLoader::class, Configuration\ConfigEnv\InstrumentationConfigurationPDO::class);

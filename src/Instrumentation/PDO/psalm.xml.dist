@@ -16,6 +16,7 @@
     </plugins>
     <issueHandlers>
         <MissingOverrideAttribute errorLevel="suppress"/>
+        <MoreSpecificImplementedParamType errorLevel="suppress"/>
         <InvalidArgument errorLevel="suppress"/>
         <PluginIssue name="InvalidDataProvider" errorLevel="suppress"/>
     </issueHandlers>

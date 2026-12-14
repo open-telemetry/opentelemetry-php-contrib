@@ -11,26 +11,29 @@
   "require": {
     "php": "^8.2",
     "ext-pdo": "*",
-    "ext-opentelemetry": "*",
-    "open-telemetry/api": "^1.0",
-    "open-telemetry/sem-conv": "^1.36",
-    "symfony/polyfill-mbstring": "^1.31"
+    "open-telemetry/api": "^1.10",
+    "open-telemetry/sem-conv": "^1.45",
+    "symfony/polyfill-mbstring": "^1.31",
+    "tbachert/spi": "^1.0.5"
   },
   "suggest": {
-    "ext-mbstring": "For better performance than symfony/polyfill-mbstring"
+    "ext-mbstring": "For better performance than symfony/polyfill-mbstring",
+    "ext-opentelemetry": "Required to provide auto-instrumentation hooks.",
+    "open-telemetry/opentelemetry-sqlcommenter": "To propagate context to the database in SQL comments."
   },
   "require-dev": {
     "friendsofphp/php-cs-fixer": "^3",
-    "phan/phan": "^6.0",
-    "php-http/mock-client": "*",
-    "phpstan/phpstan": "^2.0",
-    "phpstan/phpstan-phpunit": "^2.0",
-    "psalm/plugin-phpunit": "^0.19.2 || ^0.22",
     "open-telemetry/opentelemetry-sqlcommenter": "^0.3",
     "open-telemetry/sdk": "^1.0",
-    "open-telemetry/test-utils": "^0.3.0",
-    "phpunit/phpunit": "^9.5",
-    "vimeo/psalm": "^6.4 || ^7.0"
+    "open-telemetry/sdk-configuration": "^0.10",
+    "open-telemetry/test-utils": "^0.3",
+    "phan/phan": "^6.0",
+    "php-http/mock-client": "*",
+    "phpstan/phpstan": "^2.2",
+    "phpstan/phpstan-phpunit": "^2.0",
+    "phpunit/phpunit": "^10.5 || ^11 || ^12 || ^13",
+    "psalm/plugin-phpunit": "^0.19.2 || ^0.22",
+    "vimeo/psalm": "^6.10.0 || ^7.0"
   },
   "autoload": {
     "psr-4": {
@@ -46,13 +49,18 @@
     }
   },
   "extra": {
+    "spi-config": {
+      "autoload-files": true
+    },
     "ci": {
       "services": ["mysql"]
     }
   },
   "config": {
+    "sort-packages": true,
     "allow-plugins": {
-      "php-http/discovery": false
+      "php-http/discovery": false,
+      "tbachert/spi": true
     }
   }
 }
