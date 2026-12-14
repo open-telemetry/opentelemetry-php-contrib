@@ -25,6 +25,7 @@ use OpenTelemetry\SemConv\Attributes\CodeAttributes;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
 use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
+use OpenTelemetry\SemConv\Incubating\Attributes\DbIncubatingAttributes;
 use OpenTelemetry\SemConv\Version;
 use PDO;
 use PDOException;
@@ -57,9 +58,9 @@ final class PDOInstrumentation implements Instrumentation
         DbAttributes::DB_SYSTEM_NAME_VALUE_MYSQL => true,
         DbAttributes::DB_SYSTEM_NAME_VALUE_MARIADB => true,
         DbAttributes::DB_SYSTEM_NAME_VALUE_MICROSOFT_SQL_SERVER => true,
-        'oracle.db' => true,
-        'sqlite' => true,
-        'ibm.db2' => true,
+        DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_ORACLE_DB => true,
+        DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_SQLITE => true,
+        DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_IBM_DB2 => true,
     ];
 
     /** The databases the SQL commenter can propagate context to. */
@@ -400,7 +401,7 @@ final class PDOInstrumentation implements Instrumentation
 
         $system = self::system($attributes);
 
-        return $system === null || $system === '' ? 'other_sql' : $system;
+        return $system === null || $system === '' ? DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_OTHER_SQL : $system;
     }
 
     /**

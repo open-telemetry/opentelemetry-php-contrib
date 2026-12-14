@@ -8,6 +8,7 @@ use function explode;
 use OpenTelemetry\API\Trace\SpanContextInterface;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
+use OpenTelemetry\SemConv\Incubating\Attributes\DbIncubatingAttributes;
 use PDO;
 use PDOStatement;
 use function preg_match;
@@ -30,10 +31,6 @@ use WeakReference;
  */
 final class PDOTracker
 {
-    private const SYSTEM_SQLITE = 'sqlite';
-    private const SYSTEM_ORACLE = 'oracle.db';
-    private const SYSTEM_OTHER_SQL = 'other_sql';
-
     /**
      * `db.system.name` for each PDO driver. A driver that is not here is reported as `other_sql`,
      * as are the drivers that connect to more than one database: `odbc`, and `dblib`, which
@@ -42,12 +39,12 @@ final class PDOTracker
     private const SYSTEMS = [
         'mysql' => DbAttributes::DB_SYSTEM_NAME_VALUE_MYSQL,
         'pgsql' => DbAttributes::DB_SYSTEM_NAME_VALUE_POSTGRESQL,
-        'sqlite' => self::SYSTEM_SQLITE,
+        'sqlite' => DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_SQLITE,
         'sqlsrv' => DbAttributes::DB_SYSTEM_NAME_VALUE_MICROSOFT_SQL_SERVER,
-        'oci' => self::SYSTEM_ORACLE,
-        'ibm' => 'ibm.db2',
-        'informix' => 'ibm.informix',
-        'firebird' => 'firebirdsql',
+        'oci' => DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_ORACLE_DB,
+        'ibm' => DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_IBM_DB2,
+        'informix' => DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_IBM_INFORMIX,
+        'firebird' => DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_FIREBIRDSQL,
     ];
 
     /**
@@ -58,9 +55,9 @@ final class PDOTracker
         DbAttributes::DB_SYSTEM_NAME_VALUE_MARIADB => 3306,
         DbAttributes::DB_SYSTEM_NAME_VALUE_POSTGRESQL => 5432,
         DbAttributes::DB_SYSTEM_NAME_VALUE_MICROSOFT_SQL_SERVER => 1433,
-        self::SYSTEM_ORACLE => 1521,
-        'ibm.db2' => 50000,
-        'firebirdsql' => 3050,
+        DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_ORACLE_DB => 1521,
+        DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_IBM_DB2 => 50000,
+        DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_FIREBIRDSQL => 3050,
     ];
 
     /**
@@ -142,13 +139,13 @@ final class PDOTracker
         try {
             /** @var mixed $driver */
             $driver = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
-            $system = self::SYSTEMS[$driver] ?? self::SYSTEM_OTHER_SQL;
+            $system = self::SYSTEMS[$driver] ?? DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_OTHER_SQL;
             if ($system === DbAttributes::DB_SYSTEM_NAME_VALUE_MYSQL && self::isMariaDb($pdo)) {
                 $system = DbAttributes::DB_SYSTEM_NAME_VALUE_MARIADB;
             }
         } catch (Throwable) {
             // The driver does not say what it is, so what the DSN says stands.
-            $system = $attributes[DbAttributes::DB_SYSTEM_NAME] ?? self::SYSTEM_OTHER_SQL;
+            $system = $attributes[DbAttributes::DB_SYSTEM_NAME] ?? DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_OTHER_SQL;
         }
         $attributes[DbAttributes::DB_SYSTEM_NAME] = $system;
 
@@ -208,7 +205,7 @@ final class PDOTracker
         }
         [$driver, $parameters] = array_pad(explode(':', $dsn, 2), 2, '');
         $driver = strtolower($driver);
-        $system = self::SYSTEMS[$driver] ?? self::SYSTEM_OTHER_SQL;
+        $system = self::SYSTEMS[$driver] ?? DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_OTHER_SQL;
         $attributes = [DbAttributes::DB_SYSTEM_NAME => $system];
 
         if ($driver === 'sqlite') {

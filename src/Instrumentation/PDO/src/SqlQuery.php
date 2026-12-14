@@ -10,6 +10,7 @@ use function in_array;
 use function mb_convert_encoding;
 use function mb_strcut;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
+use OpenTelemetry\SemConv\Incubating\Attributes\DbIncubatingAttributes;
 use function preg_match_all;
 use function preg_replace;
 use function strlen;
@@ -165,7 +166,7 @@ final class SqlQuery
     {
         $mysql = in_array($system, [DbAttributes::DB_SYSTEM_NAME_VALUE_MYSQL, DbAttributes::DB_SYSTEM_NAME_VALUE_MARIADB], true);
         $postgresql = $system === DbAttributes::DB_SYSTEM_NAME_VALUE_POSTGRESQL;
-        $brackets = in_array($system, [DbAttributes::DB_SYSTEM_NAME_VALUE_MICROSOFT_SQL_SERVER, 'sqlite'], true);
+        $brackets = in_array($system, [DbAttributes::DB_SYSTEM_NAME_VALUE_MICROSOFT_SQL_SERVER, DbIncubatingAttributes::DB_SYSTEM_NAME_VALUE_SQLITE], true);
 
         $key = ($mysql ? 'm' : '') . ($postgresql ? 'p' : '') . ($brackets ? 'b' : '');
         if (isset(self::$patterns[$key])) {
