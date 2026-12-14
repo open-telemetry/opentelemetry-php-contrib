@@ -7,11 +7,13 @@ namespace OpenTelemetry\Tests\Instrumentation\MongoDB\tests\Integration;
 use ArrayObject;
 use MongoDB\Driver\BulkWrite;
 use MongoDB\Driver\Command;
+use MongoDB\Driver\Exception\BulkWriteException;
 use MongoDB\Driver\Manager;
 use MongoDB\Driver\Query;
 use MongoDB\Operation\FindOne;
 use OpenTelemetry\API\Instrumentation\Configurator;
 use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\Contrib\Instrumentation\MongoDB\MongoDBTraceAttributes;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
@@ -137,5 +139,35 @@ final class MongoDBInstrumentationTest extends TestCase
         self::assertCount(1, $explainSpans);
         self::assertSame('MongoDB ' . self::COLLECTION_NAME . '.explain', $explainSpans[0]->getName());
         self::assertSame(self::COLLECTION_NAME, $explainSpans[0]->getAttributes()->get(DbAttributes::DB_COLLECTION_NAME));
+    }
+
+    public function test_mongodb_write_error_sets_error_status(): void
+    {
+        $manager = new Manager($this->uri);
+        $namespace = self::DATABASE_NAME . '.' . self::COLLECTION_NAME;
+
+        $bulk = new BulkWrite();
+        $bulk->delete([]);
+        $bulk->insert(['_id' => 1]);
+        $manager->executeBulkWrite($namespace, $bulk);
+
+        $bulk = new BulkWrite();
+        $bulk->insert(['_id' => 1]);
+
+        try {
+            $manager->executeBulkWrite($namespace, $bulk);
+            self::fail('The duplicate key should have been rejected');
+        } catch (BulkWriteException) {
+        }
+
+        $insertSpans = array_values(array_filter(
+            iterator_to_array($this->storage),
+            static fn (ImmutableSpan $span): bool => $span->getAttributes()->get(DbAttributes::DB_OPERATION_NAME) === 'insert',
+        ));
+
+        self::assertCount(2, $insertSpans);
+        self::assertSame(StatusCode::STATUS_UNSET, $insertSpans[0]->getStatus()->getCode());
+        self::assertSame(StatusCode::STATUS_ERROR, $insertSpans[1]->getStatus()->getCode());
+        self::assertStringContainsString('duplicate key', $insertSpans[1]->getStatus()->getDescription());
     }
 }
