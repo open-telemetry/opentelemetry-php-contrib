@@ -108,12 +108,42 @@ final class MongoDBInstrumentationSubscriber implements CommandSubscriber, SDAMS
 
     public function commandSucceeded(CommandSucceededEvent $event): void
     {
-        self::endSpan();
+        // A write that the server rejects, such as one with a duplicate key, still succeeds as a command:
+        // the reply carries the errors, and the driver throws them to the application afterwards.
+        self::endSpan(null, self::writeErrorMessage($event->getReply()));
     }
 
     public function commandFailed(CommandFailedEvent $event): void
     {
         self::endSpan($event->getError());
+    }
+
+    private static function writeErrorMessage(object $reply): ?string
+    {
+        /** @var mixed $writeErrors */
+        $writeErrors = $reply->writeErrors ?? null;
+        if (is_array($writeErrors) && $writeErrors !== []) {
+            /** @var mixed $writeError */
+            $writeError = $writeErrors[array_key_first($writeErrors)];
+
+            return self::errorMessage($writeError, 'Write error');
+        }
+
+        /** @var mixed $writeConcernError */
+        $writeConcernError = $reply->writeConcernError ?? null;
+        if ($writeConcernError !== null) {
+            return self::errorMessage($writeConcernError, 'Write concern error');
+        }
+
+        return null;
+    }
+
+    private static function errorMessage(mixed $error, string $fallback): string
+    {
+        /** @var mixed $message */
+        $message = is_object($error) ? $error->errmsg ?? null : null;
+
+        return is_string($message) && $message !== '' ? $message : $fallback;
     }
 
     /**
@@ -125,7 +155,7 @@ final class MongoDBInstrumentationSubscriber implements CommandSubscriber, SDAMS
             ->spanBuilder($name);
     }
 
-    private static function endSpan(?Throwable $exception = null): void
+    private static function endSpan(?Throwable $exception = null, ?string $errorMessage = null): void
     {
         $scope = Context::storage()->scope();
         if ($scope === null) {
@@ -137,6 +167,8 @@ final class MongoDBInstrumentationSubscriber implements CommandSubscriber, SDAMS
         if ($exception) {
             $span->recordException($exception);
             $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+        } elseif ($errorMessage !== null) {
+            $span->setStatus(StatusCode::STATUS_ERROR, $errorMessage);
         }
 
         $span->end();
