@@ -9,12 +9,15 @@ use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Context;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Contrib\Instrumentation\Redis\Configuration\RedisConfiguration;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
+use OpenTelemetry\SDK\Trace\Sampler\AlwaysOffSampler;
+use OpenTelemetry\SDK\Trace\TracerProvider;
 use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\Configuration;
 use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\FakeRedis;
 use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\FakeRedisInstrumentation;
 use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\RecordingHookManager;
 use OpenTelemetry\TestUtils\TestState;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 /**
  * The instrumentation of a client with the API of phpredis, on a client that needs no extension.
@@ -81,6 +84,9 @@ final class PhpRedisApiInstrumentationTest extends TestCase
             FakeRedis::class . '::exec',
             FakeRedis::class . '::get',
             FakeRedis::class . '::rawCommand',
+            FakeRedis::class . '::reset',
+            FakeRedis::class . '::sContains',
+            FakeRedis::class . '::sendEcho',
             FakeRedis::class . '::set',
         ], $hooked);
     }
@@ -103,6 +109,16 @@ final class PhpRedisApiInstrumentationTest extends TestCase
         $this->call('delete', ['greeting']);
 
         $this->assertSame('DEL', $this->span(0)->getName());
+    }
+
+    public function test_an_alias_of_phpredis_5_is_reported_as_its_command(): void
+    {
+        $this->call('sContains', ['set', 'member']);
+        $this->call('sendEcho', ['a secret']);
+
+        $this->assertSame('SISMEMBER', $this->span(0)->getName());
+        $this->assertSame('ECHO', $this->span(1)->getName());
+        $this->assertSame('ECHO ?', $this->span(1)->getAttributes()->get('db.query.text'));
     }
 
     public function test_a_raw_command_is_named_by_its_first_argument(): void
@@ -147,6 +163,124 @@ final class PhpRedisApiInstrumentationTest extends TestCase
         $span = $this->span(0);
         $this->assertSame('MULTI', $span->getName());
         $this->assertSame('SET a ?; GET a', $span->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_a_command_the_client_does_not_queue_is_left_out_of_the_batch(): void
+    {
+        $this->redis->mode = 2;
+        $rejected = FakeRedis::class . '::rawCommand';
+        $this->hooks->pre($rejected, $this->redis, ['SET', 'key', []]);
+        $this->hooks->post($rejected, $this->redis, ['SET', 'key', []], false);
+        $thrown = FakeRedis::class . '::set';
+        $this->hooks->pre($thrown, $this->redis, ['key']);
+        $this->hooks->post($thrown, $this->redis, ['key'], null, new RuntimeException('Wrong parameter count'));
+        $this->call('get', ['key'], $this->redis);
+
+        $this->call('exec');
+
+        $span = $this->span(0);
+        $this->assertSame('GET', $span->getName());
+        $this->assertSame('GET key', $span->getAttributes()->get('db.query.text'));
+        $this->assertFalse($span->getAttributes()->has('db.operation.batch.size'));
+    }
+
+    public function test_a_large_batch_shows_its_first_commands(): void
+    {
+        $this->redis->mode = 2;
+        for ($i = 0; $i < 1000; $i++) {
+            $this->call('set', ['key:' . $i, 'value'], $this->redis);
+        }
+
+        $this->call('exec');
+
+        $span = $this->span(0);
+        $this->assertSame('PIPELINE SET', $span->getName());
+        $this->assertSame(1000, $span->getAttributes()->get('db.operation.batch.size'));
+        $this->assertSame(16, substr_count((string) $span->getAttributes()->get('db.query.text'), 'SET key:'));
+    }
+
+    public function test_reset_is_sent_at_once_and_drops_what_was_queued(): void
+    {
+        $this->redis->mode = 1;
+        $this->call('set', ['old', '1'], $this->redis);
+        $this->call('reset', [], true);
+        $this->call('set', ['new', '2'], $this->redis);
+
+        $this->call('exec');
+
+        $this->assertSame('RESET', $this->span(0)->getName());
+        $span = $this->span(1);
+        $this->assertSame('SET', $span->getName());
+        $this->assertSame('SET new ?', $span->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_a_reset_that_fails_keeps_what_was_queued(): void
+    {
+        $this->redis->mode = 1;
+        $this->call('set', ['old', '1'], $this->redis);
+        $this->call('reset', [], false);
+        $this->call('set', ['new', '2'], $this->redis);
+
+        $this->call('exec');
+
+        $this->assertSame('RESET', $this->span(0)->getName());
+        $this->assertSame('SET old ?; SET new ?', $this->span(1)->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_a_command_sent_from_within_another_ends_its_own_span(): void
+    {
+        // With a PHP serializer, set() serializes its value, and the value can use the client.
+        $set = FakeRedis::class . '::set';
+        $get = FakeRedis::class . '::get';
+        $this->hooks->pre($set, $this->redis, ['outer', 'value']);
+        $this->hooks->pre($get, $this->redis, ['inner']);
+        $this->hooks->post($get, $this->redis, ['inner'], 'value');
+        $this->assertCount(0, $this->spanStorage);
+
+        $this->redis->lastError = 'ERR the outer command failed';
+        $this->hooks->post($set, $this->redis, ['outer', 'value'], false);
+
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->span(0);
+        $this->assertSame('SET', $span->getName());
+        $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
+    }
+
+    public function test_a_client_that_connects_to_send_the_command_is_reported_with_its_endpoint(): void
+    {
+        $this->redis->lazy = true;
+        $method = FakeRedis::class . '::get';
+
+        $this->hooks->pre($method, $this->redis, ['key']);
+        $this->redis->sent = true;
+        $this->hooks->post($method, $this->redis, ['key'], 'value');
+
+        $span = $this->span(0);
+        $this->assertSame('lazy.example.com', $span->getAttributes()->get('server.address'));
+        $this->assertSame(6380, $span->getAttributes()->get('server.port'));
+        $this->assertSame('1', $span->getAttributes()->get('db.namespace'));
+    }
+
+    public function test_nothing_is_read_from_the_client_for_a_span_that_is_not_recorded(): void
+    {
+        $hooks = new RecordingHookManager();
+        $notSampled = new Context(new TracerProvider(sampler: new AlwaysOffSampler()));
+        (new FakeRedisInstrumentation())->register($hooks, new Configuration(), $notSampled);
+        $method = FakeRedis::class . '::get';
+
+        $hooks->pre($method, $this->redis, ['key']);
+        $this->redis->lastError = 'ERR an error';
+        $hooks->post($method, $this->redis, ['key'], false);
+
+        $this->assertSame(0, $this->redis->lastErrorReads);
+        $this->assertCount(0, $this->spanStorage);
+    }
+
+    public function test_the_last_error_is_read_for_a_span_that_is_recorded(): void
+    {
+        $this->call('get', ['key']);
+
+        $this->assertSame(2, $this->redis->lastErrorReads);
     }
 
     public function test_exec_with_nothing_queued_is_a_command(): void
@@ -209,10 +343,10 @@ final class PhpRedisApiInstrumentationTest extends TestCase
         $this->assertCount(0, $this->spanStorage);
     }
 
-    private function call(string $method, array $params = []): void
+    private function call(string $method, array $params = [], mixed $result = null): void
     {
         $this->hooks->pre(FakeRedis::class . '::' . $method, $this->redis, $params);
-        $this->hooks->post(FakeRedis::class . '::' . $method, $this->redis, $params);
+        $this->hooks->post(FakeRedis::class . '::' . $method, $this->redis, $params, $result);
     }
 
     private function span(int $index): ImmutableSpan

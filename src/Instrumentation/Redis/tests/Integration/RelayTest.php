@@ -151,6 +151,28 @@ final class RelayTest extends TestCase
         $this->assertSame('Predis\Client::executeCommand', $this->span(0)->getAttributes()->get('code.function.name'));
     }
 
+    public function test_keys_and_values_given_as_an_array(): void
+    {
+        $this->relay->mset(['a' => 'secret', 'b' => 'secret']);
+
+        $this->assertSame('MSET a ? ? ?', $this->span(0)->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_a_client_that_connects_when_it_is_used_is_reported_with_its_endpoint(): void
+    {
+        $relay = new Relay(host: getenv('REDIS_HOST') ?: 'localhost', port: 6379);
+        if ($relay->isConnected()) {
+            $this->markTestSkipped('This version of Relay connects on construction');
+        }
+        $this->spanStorage->exchangeArray([]);
+
+        $relay->get('greeting');
+
+        $span = $this->span(0);
+        $this->assertSame('GET', $span->getName());
+        $this->assertSame(getenv('REDIS_HOST') ?: 'localhost', $span->getAttributes()->get('server.address'));
+    }
+
     private function span(int $index): ImmutableSpan
     {
         $span = $this->spanStorage[$index] ?? null;

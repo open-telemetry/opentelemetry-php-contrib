@@ -51,6 +51,24 @@ or `MULTI`, followed by the command when every command in it is the same, such a
 command is reported as that command.
 
 With phpredis and Relay, the commands queued after `multi()` or `pipeline()` are reported when `exec()` sends them.
+A command the client does not queue, because it rejects its arguments, is left out of the batch.
+
+With Predis, a pipeline is reported as `PIPELINE`, and an atomic pipeline, `pipeline(['atomic' => true])`, as
+`MULTI`. `Client::transaction()` is not reported as a batch yet: Predis 3 sends its commands without going
+through the methods that are hooked, so it has no spans, and Predis 2 only has spans for its `MULTI` and `EXEC`.
+`Client::executeRaw()` is not reported either.
+
+Only the first 16 commands of a batch are read for its query text. The others are counted, for
+`db.operation.batch.size`.
+
+### Connections
+
+The server and the database are read from the client before a command is sent, without connecting it. A phpredis or
+Relay client that is given its server on construction connects when it sends its first command, and that command
+has its `server.address`, `server.port` and `db.namespace` added once it has run.
+
+With Predis, `db.namespace` is the database of the connection's parameters until the application sends `SELECT`,
+and then the one it selected.
 
 ### Errors
 
@@ -77,14 +95,16 @@ The conventions ask that query text is only collected when sensitive values are 
 
 - **`db.query.text` never contains values.** The first argument is kept, as for most commands it is the key, and
   each later argument becomes `?`: `SET user:1 ?`. Field names are replaced as well, so `HMSET` is reported as
-  `HMSET myhash ? ? ? ?`.
+  `HMSET myhash ? ? ? ?`. Keys, fields and values that phpredis and Relay take as an array are read as the
+  arguments they are sent as: `mSet(['k1' => 'v1'])` is reported as `MSET k1 ?`.
 - **Commands that do not start with a key have every argument replaced.** These take a secret, a message or a
   script first: `ACL`, `AUTH`, `CONFIG`, `ECHO`, `EVAL`, `EVAL_RO`, `HELLO`, `MIGRATE` and `PING`.
 - **Query text is limited in size.** A key is cut at 128 bytes, a command at 16 arguments, and a batch at 16
   commands.
 - **`server.address` is the host, or the path of the socket.** A scheme, a user and a password are removed.
 - **The status of a failed span keeps Redis's error, without the input Redis quotes in it.**
-  `ERR unknown command 'x'` is recorded as `ERR unknown command '?'`.
+  `ERR unknown command 'x'` is recorded as `ERR unknown command '?'`. The input can contain quotes of its own,
+  so everything from the first quote of the error to the last is replaced.
 
 Two things can still carry what the application sent:
 

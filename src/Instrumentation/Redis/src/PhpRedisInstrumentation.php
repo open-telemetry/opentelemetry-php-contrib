@@ -44,7 +44,8 @@ final class PhpRedisInstrumentation extends PhpRedisApiInstrumentation
     #[\Override]
     protected function endpoint(object $client): ?Endpoint
     {
-        if (!$client instanceof Redis) {
+        // Asking a client that is not connected for its host can connect it.
+        if (!$client instanceof Redis || !$client->isConnected()) {
             return null;
         }
 

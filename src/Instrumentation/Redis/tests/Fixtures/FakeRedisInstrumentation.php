@@ -44,6 +44,10 @@ final class FakeRedisInstrumentation extends PhpRedisApiInstrumentation
             return null;
         }
 
+        if ($client->lazy) {
+            return $client->sent ? new Endpoint('lazy.example.com', 6380, '1') : null;
+        }
+
         return $client->connected
             ? new Endpoint('fake.example.com', 6380, '1')
             : throw new RuntimeException('Not connected');

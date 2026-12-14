@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Contrib\Instrumentation\Redis;
 
+use function array_pop;
 use function array_slice;
 use function in_array;
 use function is_string;
@@ -11,11 +12,11 @@ use OpenTelemetry\API\Configuration\ConfigProperties;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Context;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\HookManagerInterface;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Instrumentation;
-use OpenTelemetry\Context\ContextStorageScopeInterface;
 use ReflectionClass;
 use ReflectionMethod;
 use function str_starts_with;
 use function strtolower;
+use function strtoupper;
 use Throwable;
 use WeakMap;
 
@@ -58,28 +59,69 @@ abstract class PhpRedisApiInstrumentation implements Instrumentation
 
     /**
      * Methods that are not named after the command they send. Lower case.
+     *
+     * Most are the aliases phpredis 5 has and phpredis 6 removed. `zInter()` and `zUnion()` are
+     * left out: in phpredis 5 they send `ZINTERSTORE` and `ZUNIONSTORE`, and since phpredis 6 the
+     * commands they are named after.
      */
     private const COMMAND_OF_METHOD = [
         'delete' => 'DEL',
+        'evaluate' => 'EVAL',
+        'evaluatesha' => 'EVALSHA',
+        'getkeys' => 'KEYS',
+        'getmultiple' => 'MGET',
         'getwithmeta' => 'GET',
         'hgetwithmeta' => 'HGET',
+        'lget' => 'LINDEX',
+        'lgetrange' => 'LRANGE',
+        'listtrim' => 'LTRIM',
+        'lremove' => 'LREM',
+        'lsize' => 'LLEN',
+        'renamekey' => 'RENAME',
         'saddarray' => 'SADD',
+        'scontains' => 'SISMEMBER',
+        'sendecho' => 'ECHO',
+        'settimeout' => 'EXPIRE',
+        'sgetmembers' => 'SMEMBERS',
         'sortasc' => 'SORT',
         'sortascalpha' => 'SORT',
         'sortdesc' => 'SORT',
         'sortdescalpha' => 'SORT',
+        'sremove' => 'SREM',
+        'ssize' => 'SCARD',
+        'substr' => 'GETRANGE',
+        'zdelete' => 'ZREM',
+        'zdeleterangebyrank' => 'ZREMRANGEBYRANK',
+        'zdeleterangebyscore' => 'ZREMRANGEBYSCORE',
+        'zremove' => 'ZREM',
+        'zremoverangebyscore' => 'ZREMRANGEBYSCORE',
+        'zreverserange' => 'ZREVRANGE',
+        'zsize' => 'ZCARD',
     ];
 
-    /** @var WeakMap<object, array{ContextStorageScopeInterface, ?string}> the scope of the running command, and the last error before it */
-    private WeakMap $running;
+    /**
+     * Commands the client sends at once, even after `multi()` or `pipeline()`.
+     */
+    private const NEVER_QUEUED = ['RESET'];
 
-    /** @var WeakMap<object, list<Command>> the commands queued since multi() or pipeline() */
+    /**
+     * What each call that is running does, innermost last. A client can be called from within one
+     * of its own calls: with a PHP serializer, `set()` serializes an object, whose `__serialize()`
+     * can use the client. Each call ends with its own entry, and not with that of the call around it.
+     *
+     * An entry is null for a call that neither reports nor queues anything.
+     *
+     * @var WeakMap<object, list<QueuedCall|ReportedCall|null>>
+     */
+    private WeakMap $calls;
+
+    /** @var WeakMap<object, BatchBuilder> the commands queued since multi() or pipeline() */
     private WeakMap $queued;
 
     /** @psalm-suppress PossiblyUnusedMethod SPI creates the instrumentations. */
     public function __construct()
     {
-        $this->running = new WeakMap();
+        $this->calls = new WeakMap();
         $this->queued = new WeakMap();
     }
 
@@ -107,6 +149,9 @@ abstract class PhpRedisApiInstrumentation implements Instrumentation
 
     /**
      * The server and database the client is connected to, or null when it is not connected.
+     *
+     * This is read before a command is sent, and must not connect the client. A client that
+     * connects when it sends its first command can do so when it is asked for its host.
      */
     abstract protected function endpoint(object $client): ?Endpoint;
 
@@ -143,27 +188,54 @@ abstract class PhpRedisApiInstrumentation implements Instrumentation
         $class = $this->clientClass();
 
         /** @psalm-suppress UnusedClosureParam */
-        $start = function (object $client, Batch|Command $operation, string $class, string $function, ?string $filename, ?int $lineno) use ($tracer): void {
-            $scope = $tracer->start($operation, $this->read(fn (): ?Endpoint => $this->endpoint($client)), $class . '::' . $function, $filename, $lineno);
+        $start = function (object $client, Operation $operation, string $class, string $function, ?string $filename, ?int $lineno, bool $clearsQueue = false) use ($tracer): void {
+            $endpoint = $this->read(fn (): ?Endpoint => $this->endpoint($client));
+            $scope = $tracer->start($operation, $endpoint, $class . '::' . $function, $filename, $lineno);
             // Null when a client built on this one is already reporting the operation.
-            if ($scope !== null) {
-                $this->running[$client] = [$scope, $this->read(fn (): ?string => $this->lastError($client))];
+            if ($scope === null) {
+                $this->push($client, null);
+
+                return;
             }
+
+            // Nothing is read from the client for a span that is not recorded.
+            $recording = $tracer->isRecording($scope);
+            $errorBefore = $recording ? $this->read(fn (): ?string => $this->lastError($client)) : null;
+            $this->push($client, new ReportedCall($scope, $recording, $errorBefore, $endpoint !== null, $clearsQueue));
         };
 
         /** @psalm-suppress UnusedClosureParam */
         $postHook = function (object $client, array $params, mixed $result, ?Throwable $exception) use ($tracer): void {
-            $running = $this->running[$client] ?? null;
-            if ($running === null) {
+            $call = $this->pop($client);
+            if ($call === null) {
                 return;
             }
-            unset($this->running[$client]);
-            [$scope, $errorBefore] = $running;
+            // The client returns false, or throws, for a command it does not queue.
+            $failed = $exception !== null || $result === false;
+
+            if ($call instanceof QueuedCall) {
+                if (!$failed) {
+                    ($this->queued[$client] ??= new BatchBuilder())->add($call->name, $call->arguments);
+                }
+
+                return;
+            }
+
+            if ($call->clearsQueue && !$failed) {
+                unset($this->queued[$client]);
+            }
+            if (!$call->recording) {
+                $tracer->end($call->scope);
+
+                return;
+            }
 
             // The client returns false for an error Redis replies with, and keeps the reply. The
             // reply stays until it is cleared, so only one this command produced counts.
             $error = $exception === null ? $this->read(fn (): ?string => $this->lastError($client)) : null;
-            $tracer->end($scope, $exception, $error !== $errorBefore ? $error : null);
+            // A client that connected to send this command knows its server now.
+            $endpoint = $call->endpointKnown ? null : $this->read(fn (): ?Endpoint => $this->endpoint($client));
+            $tracer->end($call->scope, $exception, $error !== $call->errorBefore ? $error : null, $endpoint);
         };
 
         foreach ($this->commandMethods($class) as $method => $commandName) {
@@ -171,20 +243,21 @@ abstract class PhpRedisApiInstrumentation implements Instrumentation
                 $class,
                 $method,
                 preHook: function (object $client, array $params, string $class, string $function, ?string $filename, ?int $lineno) use ($start, $commandName): void {
-                    $command = $commandName === null
-                        // rawCommand() takes the command as its first argument.
-                        ? new Command(is_string($params[0] ?? null) ? $params[0] : '', array_slice($params, 1))
-                        : new Command($commandName, $params);
+                    // rawCommand() takes the command as its first argument.
+                    $name = $commandName ?? (is_string($params[0] ?? null) ? $params[0] : '');
+                    $arguments = $commandName === null ? array_slice($params, 1) : $params;
+                    $neverQueued = in_array(strtoupper($name), self::NEVER_QUEUED, true);
 
-                    if ($this->currentMode($client) !== self::ATOMIC) {
-                        // Appended in place: reading the queue out first would copy it for every command.
-                        $this->queued[$client] ??= [];
-                        $this->queued[$client][] = $command;
+                    if (!$neverQueued && $this->currentMode($client) !== self::ATOMIC) {
+                        // Added to the queue when the call ends, if the client did queue it. Only
+                        // the first commands of a batch are rendered, so nothing is rendered here.
+                        $this->push($client, new QueuedCall($name, $arguments));
 
                         return;
                     }
 
-                    $start($client, $command, $class, $function, $filename, $lineno);
+                    // RESET also ends a transaction, and drops what was queued for it.
+                    $start($client, new Command($name, $arguments), $class, $function, $filename, $lineno, $neverQueued);
                 },
                 postHook: $postHook,
             );
@@ -194,13 +267,12 @@ abstract class PhpRedisApiInstrumentation implements Instrumentation
             $class,
             'exec',
             preHook: function (object $client, array $params, string $class, string $function, ?string $filename, ?int $lineno) use ($start): void {
-                /** @var list<Command> $queued */
-                $queued = $this->queued[$client] ?? [];
+                $queued = $this->queued[$client] ?? new BatchBuilder();
                 unset($this->queued[$client]);
 
                 $operation = match ($this->currentMode($client)) {
-                    self::PIPELINE => new Batch(Batch::PIPELINE, $queued),
-                    self::MULTI => new Batch(Batch::MULTI, $queued),
+                    self::PIPELINE => $queued->build(Batch::PIPELINE),
+                    self::MULTI => $queued->build(Batch::MULTI),
                     default => new Command('EXEC'),
                 };
 
@@ -219,6 +291,26 @@ abstract class PhpRedisApiInstrumentation implements Instrumentation
             },
             postHook: $postHook,
         );
+    }
+
+    private function push(object $client, QueuedCall|ReportedCall|null $call): void
+    {
+        // Appended in place: reading the calls out first would copy them.
+        $this->calls[$client] ??= [];
+        $this->calls[$client][] = $call;
+    }
+
+    private function pop(object $client): QueuedCall|ReportedCall|null
+    {
+        $calls = $this->calls[$client] ?? [];
+        $call = array_pop($calls);
+        if ($calls === []) {
+            unset($this->calls[$client]);
+        } else {
+            $this->calls[$client] = $calls;
+        }
+
+        return $call;
     }
 
     /**

@@ -13,6 +13,10 @@ class FakeRedis
     public int $mode = 0;
     public ?string $lastError = null;
     public bool $connected = true;
+    /** Connects when it sends its first command, as phpredis does when it is given its server on construction. */
+    public bool $lazy = false;
+    public bool $sent = false;
+    public int $lastErrorReads = 0;
 
     public function get(string $key): ?string
     {
@@ -27,6 +31,21 @@ class FakeRedis
     public function delete(string $key): int
     {
         return 1;
+    }
+
+    public function sContains(string $key, string $member): bool
+    {
+        return true;
+    }
+
+    public function sendEcho(string $message): string
+    {
+        return $message;
+    }
+
+    public function reset(): bool
+    {
+        return true;
     }
 
     public function rawCommand(string $command, mixed ...$arguments): mixed
@@ -71,6 +90,8 @@ class FakeRedis
 
     public function getLastError(): ?string
     {
+        $this->lastErrorReads++;
+
         return $this->lastError;
     }
 

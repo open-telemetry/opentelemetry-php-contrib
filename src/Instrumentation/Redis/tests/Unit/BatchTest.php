@@ -56,4 +56,14 @@ final class BatchTest extends TestCase
         $this->assertSame(implode('; ', array_fill(0, 16, 'PING')) . '; ...', $batch->queryText());
         $this->assertSame(20, $batch->batchSize());
     }
+
+    public function test_only_the_commands_shown_are_kept(): void
+    {
+        $batch = Batch::of(Batch::MULTI, [new Command('set', ['a', '1'])], 5, 'SET');
+
+        $this->assertSame('MULTI SET', $batch->name());
+        $this->assertSame(5, $batch->batchSize());
+        $this->assertSame('SET a ?; ...', $batch->queryText());
+        $this->assertNull($batch->storedProcedureName());
+    }
 }

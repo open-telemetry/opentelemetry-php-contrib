@@ -15,6 +15,7 @@ use Predis\Client;
 use Predis\Command\CommandInterface;
 use Predis\Connection\ConnectionInterface;
 use Predis\Connection\NodeConnectionInterface;
+use Predis\Pipeline\Atomic;
 use Predis\Pipeline\Pipeline;
 use Predis\Response\ErrorInterface;
 use Throwable;
@@ -23,9 +24,12 @@ use WeakMap;
 /**
  * Instruments Predis.
  *
- * Every command a client sends goes through `Client::executeCommand()`, so one hook covers them
- * all. A pipeline writes its commands to the connection itself, in `executePipeline()`, and is
+ * A command a client is asked for goes through `Client::executeCommand()`, so one hook covers
+ * them. A pipeline writes its commands to the connection itself, in `executePipeline()`, and is
  * reported as one batch.
+ *
+ * `Client::transaction()` and `Client::executeRaw()` also write to the connection themselves, and
+ * are not reported yet.
  *
  * SPI only loads this class when Predis is installed, with `ext-opentelemetry`.
  */
@@ -39,17 +43,27 @@ final class PredisInstrumentation implements Instrumentation
     public const NAME = 'predis';
 
     /**
-     * The scope of each call that is running, innermost last. A call that is not reported has a
-     * null one, so that its end is not taken for the end of the call around it: Predis calls
-     * `executeCommand()` from within itself, to send `EVAL` when Redis does not know a script.
+     * What each call that is running does, innermost last: the scope of its span, and the database
+     * it selects. A call that is not reported has a null scope, so that its end is not taken for
+     * the end of the call around it: Predis calls `executeCommand()` from within itself, to send
+     * `EVAL` when Redis does not know a script.
      *
-     * @var WeakMap<object, list<?ContextStorageScopeInterface>>
+     * @var WeakMap<object, list<array{?ContextStorageScopeInterface, ?object, ?string}>>
      */
-    private WeakMap $scopes;
+    private WeakMap $calls;
+
+    /**
+     * The database each connection last selected with `SELECT`. The parameters of a connection
+     * only have the one it selects on connecting.
+     *
+     * @var WeakMap<object, string>
+     */
+    private WeakMap $selected;
 
     public function __construct()
     {
-        $this->scopes = new WeakMap();
+        $this->calls = new WeakMap();
+        $this->selected = new WeakMap();
     }
 
     /** @psalm-suppress ArgumentTypeCoercion,InvalidArgument The hooks declare the class they are registered for. */
@@ -66,19 +80,21 @@ final class PredisInstrumentation implements Instrumentation
             if (!is_object($client)) {
                 return;
             }
-            /** @var list<?ContextStorageScopeInterface> $scopes */
-            $scopes = $this->scopes[$client] ?? [];
-            $scope = array_pop($scopes);
-            if ($scopes === []) {
-                unset($this->scopes[$client]);
+            /** @var list<array{?ContextStorageScopeInterface, ?object, ?string}> $calls */
+            $calls = $this->calls[$client] ?? [];
+            [$scope, $connection, $database] = array_pop($calls) ?? [null, null, null];
+            if ($calls === []) {
+                unset($this->calls[$client]);
             } else {
-                $this->scopes[$client] = $scopes;
-            }
-            if ($scope === null) {
-                return;
+                $this->calls[$client] = $calls;
             }
 
-            $tracer->end($scope, $exception, self::error($response));
+            $error = self::error($response);
+            if ($connection !== null && $database !== null && $exception === null && $error === null) {
+                $this->selected[$connection] = $database;
+            }
+
+            $tracer->end($scope, $exception, $error);
         };
 
         $hookManager->hook(
@@ -86,14 +102,27 @@ final class PredisInstrumentation implements Instrumentation
             'executeCommand',
             preHook: function (Client $client, array $params, string $class, string $function, ?string $filename, ?int $lineno) use ($tracer): void {
                 $command = $params[0] ?? null;
+                if (!$command instanceof CommandInterface) {
+                    $this->push($client, null);
 
-                $this->push($client, $command instanceof CommandInterface ? $tracer->start(
-                    new Command($command->getId(), $command->getArguments()),
-                    self::endpoint($client->getConnection()),
-                    $class . '::' . $function,
-                    $filename,
-                    $lineno,
-                ) : null);
+                    return;
+                }
+
+                $connection = $client->getConnection();
+                $arguments = $command->getArguments();
+
+                $this->push(
+                    $client,
+                    $tracer->start(
+                        new Command($command->getId(), $arguments),
+                        $this->endpoint($connection),
+                        $class . '::' . $function,
+                        $filename,
+                        $lineno,
+                    ),
+                    $connection,
+                    self::selects($command->getId(), $arguments),
+                );
             },
             postHook: $postHook,
         );
@@ -110,31 +139,54 @@ final class PredisInstrumentation implements Instrumentation
                     return;
                 }
 
-                $commands = [];
+                $commands = new BatchBuilder();
+                $database = null;
                 foreach ($queued as $command) {
                     if ($command instanceof CommandInterface) {
-                        $commands[] = new Command($command->getId(), $command->getArguments());
+                        $arguments = $command->getArguments();
+                        $commands->add($command->getId(), $arguments);
+                        $database = self::selects($command->getId(), $arguments) ?? $database;
                     }
                 }
+                // An atomic pipeline wraps its commands in MULTI and EXEC.
+                $type = $pipeline instanceof Atomic ? Batch::MULTI : Batch::PIPELINE;
+                $connection = $connection instanceof ConnectionInterface ? $connection : null;
 
-                $this->push($pipeline, $tracer->start(
-                    new Batch(Batch::PIPELINE, $commands),
-                    $connection instanceof ConnectionInterface ? self::endpoint($connection) : null,
-                    $class . '::' . $function,
-                    $filename,
-                    $lineno,
-                ));
+                $this->push(
+                    $pipeline,
+                    $tracer->start(
+                        $commands->build($type),
+                        $connection === null ? null : $this->endpoint($connection),
+                        $class . '::' . $function,
+                        $filename,
+                        $lineno,
+                    ),
+                    $connection,
+                    $database,
+                );
             },
             postHook: $postHook,
         );
     }
 
-    private function push(object $client, ?ContextStorageScopeInterface $scope): void
+    private function push(object $client, ?ContextStorageScopeInterface $scope, ?object $connection = null, ?string $database = null): void
     {
-        /** @var list<?ContextStorageScopeInterface> $scopes */
-        $scopes = $this->scopes[$client] ?? [];
-        $scopes[] = $scope;
-        $this->scopes[$client] = $scopes;
+        /** @var list<array{?ContextStorageScopeInterface, ?object, ?string}> $calls */
+        $calls = $this->calls[$client] ?? [];
+        $calls[] = [$scope, $connection, $database];
+        $this->calls[$client] = $calls;
+    }
+
+    /**
+     * The database a command selects, or null for a command that selects none.
+     *
+     * @param array<array-key, mixed> $arguments
+     */
+    private static function selects(string $command, array $arguments): ?string
+    {
+        $database = $arguments[0] ?? null;
+
+        return strtoupper($command) === 'SELECT' && is_scalar($database) ? (string) $database : null;
     }
 
     /**
@@ -162,7 +214,7 @@ final class PredisInstrumentation implements Instrumentation
      * A connection to one server knows its parameters. A cluster or a replication set does not have
      * one server to report.
      */
-    private static function endpoint(ConnectionInterface $connection): ?Endpoint
+    private function endpoint(ConnectionInterface $connection): ?Endpoint
     {
         if (!$connection instanceof NodeConnectionInterface) {
             return null;
@@ -173,9 +225,9 @@ final class PredisInstrumentation implements Instrumentation
             $isSocket = ($parameters['scheme'] ?? null) === 'unix';
             $address = $isSocket ? ($parameters['path'] ?? null) : ($parameters['host'] ?? null);
             $port = $isSocket ? null : ($parameters['port'] ?? null);
-            // The database of the parameters is the one selected on connecting. Without one it is
-            // 0 until the application selects another, which the parameters would not show.
-            $database = $parameters['database'] ?? null;
+            // The database of the parameters is the one selected on connecting, and is used until
+            // the application selects another. Without either, the database is not reported.
+            $database = $this->selected[$connection] ?? $parameters['database'] ?? null;
 
             return new Endpoint(
                 is_scalar($address) ? (string) $address : null,

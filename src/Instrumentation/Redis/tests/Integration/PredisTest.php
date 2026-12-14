@@ -114,6 +114,62 @@ final class PredisTest extends TestCase
         $this->assertSame('ERR', $span->getAttributes()->get('error.type'));
     }
 
+    public function test_an_atomic_pipeline_is_a_transaction(): void
+    {
+        $this->client->pipeline(['atomic' => true], static function ($pipeline): void {
+            $pipeline->set('a', '1');
+            $pipeline->incr('a');
+        });
+
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->span(0);
+        $this->assertSame('MULTI', $span->getName());
+        $this->assertSame(2, $span->getAttributes()->get('db.operation.batch.size'));
+        $this->assertSame('SET a ?; INCR a', $span->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_the_database_follows_select(): void
+    {
+        $this->client->select(5);
+        $this->client->get('greeting');
+        $this->client->pipeline(static function ($pipeline): void {
+            $pipeline->get('greeting');
+            $pipeline->select(3);
+        });
+        $this->client->get('greeting');
+
+        // SELECT ran in the database before it.
+        $this->assertSame('3', $this->span(0)->getAttributes()->get('db.namespace'));
+        $this->assertSame('5', $this->span(1)->getAttributes()->get('db.namespace'));
+        $this->assertSame('5', $this->span(2)->getAttributes()->get('db.namespace'));
+        $this->assertSame('3', $this->span(3)->getAttributes()->get('db.namespace'));
+    }
+
+    public function test_a_select_that_fails_does_not_change_the_database(): void
+    {
+        try {
+            $this->client->select(99999);
+        } catch (ServerException) {
+        }
+        $this->client->get('greeting');
+
+        $this->assertSame('3', $this->span(1)->getAttributes()->get('db.namespace'));
+    }
+
+    public function test_a_large_pipeline_shows_its_first_commands(): void
+    {
+        $this->client->pipeline(static function ($pipeline): void {
+            for ($i = 0; $i < 200; $i++) {
+                $pipeline->set('key:' . $i, 'value');
+            }
+        });
+
+        $span = $this->span(0);
+        $this->assertSame('PIPELINE SET', $span->getName());
+        $this->assertSame(200, $span->getAttributes()->get('db.operation.batch.size'));
+        $this->assertSame(16, substr_count((string) $span->getAttributes()->get('db.query.text'), 'SET key:'));
+    }
+
     private function span(int $index): ImmutableSpan
     {
         $span = $this->spanStorage[$index] ?? null;

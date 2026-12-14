@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Contrib\Instrumentation\Redis;
 
+use function array_is_list;
 use function in_array;
+use function is_array;
 use function is_scalar;
 use function mb_strcut;
 use function strlen;
@@ -46,14 +48,25 @@ final class Command implements Operation
      */
     public function __construct(string $name, array $arguments = [])
     {
-        $name = strtoupper(trim($name));
-        $this->name = $name === '' ? 'UNKNOWN' : $name;
+        $this->name = self::nameOf($name);
 
         $first = $arguments === [] ? null : $arguments[array_key_first($arguments)];
         $this->storedProcedureName = in_array($this->name, self::RUNS_STORED_PROCEDURE, true) && is_scalar($first)
             ? (string) $first
             : null;
         $this->queryText = $this->render($arguments);
+    }
+
+    /**
+     * The name a command is reported under: in upper case, and `UNKNOWN` when the client gave none.
+     *
+     * @return non-empty-string
+     */
+    public static function nameOf(string $name): string
+    {
+        $name = strtoupper(trim($name));
+
+        return $name === '' ? 'UNKNOWN' : $name;
     }
 
     #[\Override]
@@ -84,6 +97,10 @@ final class Command implements Operation
      * Keeps the first argument, which for most commands is the key, and replaces every other one
      * with `?`. Which of the later arguments are values depends on the command, so none are kept.
      *
+     * phpredis and Relay take the keys, fields and values of some commands as an array, such as
+     * `mSet(['k1' => 'v1'])`. An array is read as the arguments it is sent as, so the command reads
+     * the same whichever client sent it: `MSET k1 ?`.
+     *
      * The conventions ask that query text is only collected when every literal value is replaced,
      * and that its size is limited.
      *
@@ -95,7 +112,7 @@ final class Command implements Operation
     {
         $text = $this->name;
         $position = 0;
-        foreach ($arguments as $argument) {
+        foreach (self::flatten($arguments) as $argument) {
             if ($position === self::MAX_ARGUMENTS) {
                 $text .= ' ...';
 
@@ -110,6 +127,28 @@ final class Command implements Operation
         }
 
         return $text;
+    }
+
+    /**
+     * The arguments in the order Redis is sent them: an array argument gives its elements, each
+     * after its key when the array is not a list. Lazy, as only the first arguments are rendered.
+     *
+     * @param array<array-key, mixed> $arguments
+     * @return iterable<mixed>
+     */
+    private static function flatten(array $arguments, bool $withKeys = false): iterable
+    {
+        /** @psalm-suppress MixedAssignment */
+        foreach ($arguments as $key => $argument) {
+            if ($withKeys) {
+                yield $key;
+            }
+            if (is_array($argument)) {
+                yield from self::flatten($argument, !array_is_list($argument));
+            } else {
+                yield $argument;
+            }
+        }
     }
 
     private static function truncate(string $argument): string

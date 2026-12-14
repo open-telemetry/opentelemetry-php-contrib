@@ -14,13 +14,25 @@ use function implode;
  * Commands sent together: a pipeline, or a `MULTI` transaction.
  *
  * A batch of one command is reported as that command, as the conventions ask.
+ *
+ * A batch only keeps the commands its query text shows. To describe a batch that can be large,
+ * without keeping every command of it, use a {@see BatchBuilder}.
  */
 final class Batch implements Operation
 {
     public const PIPELINE = 'PIPELINE';
     public const MULTI = 'MULTI';
 
-    private const MAX_COMMANDS_IN_QUERY_TEXT = 16;
+    /**
+     * How many commands the query text of a batch shows.
+     */
+    public const MAX_COMMANDS_IN_QUERY_TEXT = 16;
+
+    /** @var list<Command> the commands the query text shows */
+    private array $shown;
+    private int $size;
+    /** @var non-empty-string|null the command, when every command of the batch is the same one */
+    private ?string $commandName;
 
     /**
      * @param string $type {@see self::PIPELINE} or {@see self::MULTI}
@@ -28,8 +40,31 @@ final class Batch implements Operation
      */
     public function __construct(
         private readonly string $type,
-        private readonly array $commands,
+        array $commands,
     ) {
+        $names = array_unique(array_map(static fn (Command $command): string => $command->name(), $commands));
+
+        $this->shown = array_slice($commands, 0, self::MAX_COMMANDS_IN_QUERY_TEXT);
+        $this->size = count($commands);
+        $this->commandName = count($names) === 1 ? $names[array_key_first($names)] : null;
+    }
+
+    /**
+     * A batch of which only the first commands were kept.
+     *
+     * @internal use a {@see BatchBuilder}
+     *
+     * @param list<Command> $first the first commands of the batch, at least as many as the query text shows
+     * @param int $size how many commands the batch has
+     * @param non-empty-string|null $commandName the command, when every command of the batch is the same one
+     */
+    public static function of(string $type, array $first, int $size, ?string $commandName): self
+    {
+        $batch = new self($type, $first);
+        $batch->size = $size;
+        $batch->commandName = $commandName;
+
+        return $batch;
     }
 
     /**
@@ -39,33 +74,30 @@ final class Batch implements Operation
     #[\Override]
     public function name(): string
     {
-        if (count($this->commands) === 1) {
-            return $this->commands[0]->name();
+        if ($this->size === 1 && isset($this->shown[0])) {
+            return $this->shown[0]->name();
         }
 
-        $names = array_unique(array_map(static fn (Command $command): string => $command->name(), $this->commands));
-
-        return count($names) === 1 ? $this->type . ' ' . $names[array_key_first($names)] : $this->type;
+        return $this->commandName === null ? $this->type : $this->type . ' ' . $this->commandName;
     }
 
     #[\Override]
     public function queryText(): string
     {
-        $shown = array_slice($this->commands, 0, self::MAX_COMMANDS_IN_QUERY_TEXT);
-        $text = implode('; ', array_map(static fn (Command $command): string => $command->queryText(), $shown));
+        $text = implode('; ', array_map(static fn (Command $command): string => $command->queryText(), $this->shown));
 
-        return count($this->commands) > count($shown) ? $text . '; ...' : $text;
+        return $this->size > count($this->shown) ? $text . '; ...' : $text;
     }
 
     #[\Override]
     public function batchSize(): ?int
     {
-        return count($this->commands) === 1 ? null : count($this->commands);
+        return $this->size === 1 ? null : $this->size;
     }
 
     #[\Override]
     public function storedProcedureName(): ?string
     {
-        return count($this->commands) === 1 ? $this->commands[0]->storedProcedureName() : null;
+        return $this->size === 1 && isset($this->shown[0]) ? $this->shown[0]->storedProcedureName() : null;
     }
 }

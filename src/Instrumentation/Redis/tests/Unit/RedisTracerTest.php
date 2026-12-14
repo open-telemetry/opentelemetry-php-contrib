@@ -16,6 +16,7 @@ use OpenTelemetry\Contrib\Instrumentation\Redis\RedisTracer;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
 use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\Configuration;
 use OpenTelemetry\TestUtils\TestState;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
@@ -174,8 +175,51 @@ final class RedisTracerTest extends TestCase
         $tracer->end($tracer->start(new Command('nope', ['hunter2'])), null, "ERR unknown command 'nope', with args beginning with: 'hunter2' ");
 
         $span = $this->span();
-        $this->assertSame("ERR unknown command '?', with args beginning with: '?' ", $span->getStatus()->getDescription());
+        $this->assertSame("ERR unknown command '?' ", $span->getStatus()->getDescription());
         $this->assertSame('ERR', $span->getAttributes()->get('db.response.status_code'));
+    }
+
+    #[DataProvider('quotedInput')]
+    public function test_quoted_input_is_redacted_whatever_it_contains(string $error, string $expected): void
+    {
+        $tracer = $this->tracer();
+
+        $tracer->end($tracer->start(new Command('nope')), null, $error);
+
+        $this->assertSame($expected, $this->span()->getStatus()->getDescription());
+    }
+
+    public static function quotedInput(): iterable
+    {
+        yield 'a quote within the input' => ["ERR unknown command 'customer's hunter2', with args", "ERR unknown command '?', with args"];
+        yield 'backticks' => ['ERR unknown command `nope`, with args beginning with: `hunter2`, ', "ERR unknown command '?', "];
+        yield 'a backtick within quoted input' => ["ERR unknown subcommand 'hunter`2'. Try HELP.", "ERR unknown subcommand '?'. Try HELP."];
+        yield 'a quote within input in backticks' => ["ERR unknown command `it's`, with args beginning with: `hunter2`", "ERR unknown command '?'"];
+        yield 'input over several lines' => ["ERR unknown command 'a\nb'", "ERR unknown command '?'"];
+        yield 'no input' => ['ERR value is not an integer or out of range', 'ERR value is not an integer or out of range'];
+    }
+
+    public function test_an_endpoint_only_known_at_the_end_is_reported(): void
+    {
+        $tracer = $this->tracer();
+
+        $tracer->end($tracer->start(new Command('get', ['key'])), null, null, new Endpoint('redis.example.com', 6380, '2'));
+
+        $span = $this->span();
+        $this->assertSame('redis.example.com', $span->getAttributes()->get('server.address'));
+        $this->assertSame(6380, $span->getAttributes()->get('server.port'));
+        $this->assertSame('2', $span->getAttributes()->get('db.namespace'));
+    }
+
+    public function test_a_started_span_is_recording(): void
+    {
+        $tracer = $this->tracer();
+        $scope = $tracer->start(new Command('ping'));
+
+        $this->assertTrue($tracer->isRecording($scope));
+        $this->assertFalse($tracer->isRecording(null));
+
+        $tracer->end($scope);
     }
 
     public function test_the_address_carries_no_credentials(): void

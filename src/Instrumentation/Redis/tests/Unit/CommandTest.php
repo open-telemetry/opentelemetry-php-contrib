@@ -22,8 +22,15 @@ final class CommandTest extends TestCase
         yield 'a key' => ['get', ['user:1'], 'GET user:1'];
         yield 'a key and a value' => ['SET', ['user:1', 'secret'], 'SET user:1 ?'];
         yield 'a key, fields and values' => ['hmset', ['hash', 'field', 'value', 'other', 'value'], 'HMSET hash ? ? ? ?'];
-        yield 'an array in place of the key' => ['mset', [['a' => 'secret', 'b' => 'secret']], 'MSET ?'];
-        yield 'options after the value' => ['set', ['key', 'value', ['EX' => 60]], 'SET key ? ?'];
+        yield 'keys and values as an array' => ['mset', [['a' => 'secret', 'b' => 'secret']], 'MSET a ? ? ?'];
+        yield 'fields and values as an array' => ['hmset', ['hash', ['field' => 'value', 'other' => 'value']], 'HMSET hash ? ? ? ?'];
+        yield 'keys as an array' => ['del', [['a', 'b']], 'DEL a ?'];
+        yield 'members as an array' => ['sAddArray', ['set', ['secret', 'secret']], 'SADDARRAY set ? ?'];
+        yield 'an array within an array' => ['xadd', ['stream', '*', ['field' => ['secret']]], 'XADD stream ? ? ?'];
+        yield 'an empty array' => ['del', [[]], 'DEL'];
+        yield 'a numeric key of an array' => ['mset', [[7 => 'secret', 8 => 'secret']], 'MSET 7 ? ? ?'];
+        yield 'options after the value' => ['set', ['key', 'value', ['EX' => 60]], 'SET key ? ? ?'];
+        yield 'a password as an array' => ['auth', [['admin', 'hunter2']], 'AUTH ? ?'];
         yield 'a numeric key' => ['get', [42], 'GET 42'];
         yield 'a password' => ['auth', ['hunter2'], 'AUTH ?'];
         yield 'a user and a password' => ['AUTH', ['admin', 'hunter2'], 'AUTH ? ?'];
@@ -57,6 +64,13 @@ final class CommandTest extends TestCase
         $text = (new Command('del', array_fill(0, 100, 'key')))->queryText();
 
         $this->assertSame('DEL key' . str_repeat(' ?', 15) . ' ...', $text);
+    }
+
+    public function test_a_large_array_argument_is_cut(): void
+    {
+        $text = (new Command('mset', [array_fill_keys(range(1, 50000), 'secret')]))->queryText();
+
+        $this->assertSame('MSET 1' . str_repeat(' ?', 15) . ' ...', $text);
     }
 
     #[DataProvider('storedProcedures')]

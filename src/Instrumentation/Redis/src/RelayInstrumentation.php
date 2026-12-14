@@ -89,7 +89,8 @@ final class RelayInstrumentation extends PhpRedisApiInstrumentation
     #[\Override]
     protected function endpoint(object $client): ?Endpoint
     {
-        if (!$client instanceof RelayClient) {
+        // Asking a client that is not connected for its host can connect it.
+        if (!$client instanceof RelayClient || !$client->isConnected()) {
             return null;
         }
 

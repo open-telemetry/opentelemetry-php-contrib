@@ -6,10 +6,12 @@ namespace OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Integration;
 
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
+use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\UsesRedisWhenSerialized;
 use OpenTelemetry\TestUtils\TestState;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\TestCase;
 use Redis;
+use ReflectionClass;
 
 #[RequiresPhpExtension('redis')]
 final class PhpRedisTest extends TestCase
@@ -122,6 +124,86 @@ final class PhpRedisTest extends TestCase
         $this->assertFalse($this->redis->get('missing'));
 
         $this->assertSame(StatusCode::STATUS_UNSET, $this->span(0)->getStatus()->getCode());
+    }
+
+    public function test_keys_and_values_given_as_an_array(): void
+    {
+        $this->redis->mSet(['a' => 'secret', 'b' => 'secret']);
+        $this->redis->hMSet('hash', ['field' => 'secret', 'other' => 'secret']);
+        $this->redis->del(['a', 'b']);
+
+        $this->assertSame('MSET a ? ? ?', $this->span(0)->getAttributes()->get('db.query.text'));
+        $this->assertSame('HMSET hash ? ? ? ?', $this->span(1)->getAttributes()->get('db.query.text'));
+        $this->assertSame('DEL a ?', $this->span(2)->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_a_command_the_extension_does_not_queue_is_left_out_of_the_batch(): void
+    {
+        $this->redis->pipeline();
+        $this->assertFalse(@$this->redis->rawCommand('SET', 'key', []));
+        $this->redis->get('key');
+        $this->redis->exec();
+
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->span(0);
+        $this->assertSame('GET', $span->getName());
+        $this->assertFalse($span->getAttributes()->has('db.operation.batch.size'));
+    }
+
+    public function test_reset_drops_what_was_queued(): void
+    {
+        if (!(new ReflectionClass(Redis::class))->hasMethod('reset')) {
+            $this->markTestSkipped('This version of phpredis has no reset()');
+        }
+
+        $this->redis->multi();
+        $this->redis->set('old', '1');
+        $this->redis->reset();
+        $this->redis->multi();
+        $this->redis->set('new', '2');
+        $this->redis->exec();
+
+        $this->assertCount(2, $this->spanStorage);
+        $this->assertSame('RESET', $this->span(0)->getName());
+        $span = $this->span(1);
+        $this->assertSame('SET', $span->getName());
+        $this->assertSame('SET new ?', $span->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_a_command_sent_while_a_value_is_serialized_ends_its_own_span(): void
+    {
+        $this->redis->setOption(Redis::OPT_SERIALIZER, Redis::SERIALIZER_PHP);
+        $this->redis->set('outer', new UsesRedisWhenSerialized($this->redis));
+        $this->redis->get('after');
+
+        // The command within is not reported apart: it is part of the one around it.
+        $this->assertCount(2, $this->spanStorage);
+        $this->assertSame('SET', $this->span(0)->getName());
+        $this->assertSame('GET', $this->span(1)->getName());
+        $this->assertGreaterThanOrEqual($this->span(0)->getEndEpochNanos(), $this->span(1)->getStartEpochNanos());
+    }
+
+    public function test_reading_the_endpoint_does_not_connect_a_client_that_connects_when_it_is_used(): void
+    {
+        if (version_compare((string) phpversion('redis'), '6.0.0', '<')) {
+            $this->markTestSkipped('This version of phpredis is not given its server on construction');
+        }
+
+        $connections = fn (): int => count((array) $this->redis->client('list'));
+        $before = $connections();
+        $this->spanStorage->exchangeArray([]);
+
+        $redis = new Redis(['host' => getenv('REDIS_HOST') ?: 'localhost', 'port' => 6379]);
+        $this->assertFalse($redis->isConnected());
+        $redis->get('greeting');
+
+        $span = $this->span(0);
+        $this->assertSame('GET', $span->getName());
+        // The server is read once the command has connected the client.
+        $this->assertSame(getenv('REDIS_HOST') ?: 'localhost', $span->getAttributes()->get('server.address'));
+        $this->assertSame('0', $span->getAttributes()->get('db.namespace'));
+        $this->spanStorage->exchangeArray([]);
+        $this->assertSame($before + 1, $connections());
     }
 
     private function span(int $index): ImmutableSpan

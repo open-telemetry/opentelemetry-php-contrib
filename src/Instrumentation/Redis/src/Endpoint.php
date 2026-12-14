@@ -32,11 +32,12 @@ final class Endpoint
     /**
      * `server.address` must not contain credentials. A client can be given its server as a URI, so
      * the scheme and anything before an `@` are dropped, leaving the host or the socket's path.
-     * A socket's path has no credentials, and can itself contain an `@`.
+     * A socket's path has no credentials, and can itself contain an `@`. phpredis and Relay also
+     * take a socket as `unix:` followed by its path, without the slashes of a URI.
      */
     private static function withoutCredentials(string $address): ?string
     {
-        $address = preg_replace('#^[a-z][a-z0-9+.-]*://#i', '', $address) ?? $address;
+        $address = preg_replace('#^(?:[a-z][a-z0-9+.-]*://|unix:(?=/))#i', '', $address) ?? $address;
         $at = str_starts_with($address, '/') ? false : strrpos($address, '@');
         if ($at !== false) {
             $address = substr($address, $at + 1);

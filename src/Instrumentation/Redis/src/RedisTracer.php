@@ -92,9 +92,6 @@ final class RedisTracer
             return null;
         }
 
-        $address = $endpoint?->address;
-        $port = $endpoint?->port;
-
         $span = $this->tracer
             ->spanBuilder($operation->name())
             ->setParent($parent)
@@ -104,16 +101,38 @@ final class RedisTracer
             ->setAttribute(DbAttributes::DB_OPERATION_BATCH_SIZE, $operation->batchSize())
             ->setAttribute(DbAttributes::DB_STORED_PROCEDURE_NAME, $operation->storedProcedureName())
             ->setAttribute(DbAttributes::DB_QUERY_TEXT, $this->configuration->captureQueryText ? $operation->queryText() : null)
-            ->setAttribute(DbAttributes::DB_NAMESPACE, $endpoint?->database)
-            ->setAttribute(ServerAttributes::SERVER_ADDRESS, $address)
-            // The conventions ask for the port only when it is not the default one.
-            ->setAttribute(ServerAttributes::SERVER_PORT, $address !== null && $port !== self::DEFAULT_PORT ? $port : null)
+            ->setAttributes(self::endpointAttributes($endpoint))
             ->setAttribute(CodeAttributes::CODE_FUNCTION_NAME, $function)
             ->setAttribute(CodeAttributes::CODE_FILE_PATH, $filename)
             ->setAttribute(CodeAttributes::CODE_LINE_NUMBER, $lineno)
             ->startSpan();
 
         return Context::storage()->attach($span->storeInContext($parent)->with(self::inOperation(), true));
+    }
+
+    /**
+     * @return array<non-empty-string, string|int|null>
+     */
+    private static function endpointAttributes(?Endpoint $endpoint): array
+    {
+        $address = $endpoint?->address;
+        $port = $endpoint?->port;
+
+        return [
+            DbAttributes::DB_NAMESPACE => $endpoint?->database,
+            ServerAttributes::SERVER_ADDRESS => $address,
+            // The conventions ask for the port only when it is not the default one.
+            ServerAttributes::SERVER_PORT => $address !== null && $port !== self::DEFAULT_PORT ? $port : null,
+        ];
+    }
+
+    /**
+     * Whether the span of a scope that {@see self::start()} returned is recorded. When it is not,
+     * an instrumentation need not read from the client what it would only pass to {@see self::end()}.
+     */
+    public function isRecording(?ContextStorageScopeInterface $scope): bool
+    {
+        return $scope !== null && Span::fromContext($scope->context())->isRecording();
     }
 
     /**
@@ -136,15 +155,25 @@ final class RedisTracer
      * @param Throwable|null $exception the exception the client threw, if it threw one
      * @param string|null $error the error Redis replied with, such as `WRONGTYPE Operation against a key ...`,
      *        for a client that reports it without throwing
+     * @param Endpoint|null $endpoint the server, when it was not known to {@see self::start()}: a client
+     *        that connects when it sends its first command only knows its server afterwards
      */
-    public function end(?ContextStorageScopeInterface $scope, ?Throwable $exception = null, ?string $error = null): void
-    {
+    public function end(
+        ?ContextStorageScopeInterface $scope,
+        ?Throwable $exception = null,
+        ?string $error = null,
+        ?Endpoint $endpoint = null,
+    ): void {
         if ($scope === null) {
             return;
         }
 
         $scope->detach();
         $span = Span::fromContext($scope->context());
+
+        if ($endpoint !== null) {
+            $span->setAttributes(self::endpointAttributes($endpoint));
+        }
 
         $error ??= $exception?->getMessage();
         if ($exception !== null || $error !== null) {
@@ -157,10 +186,19 @@ final class RedisTracer
             }
             $span->setAttribute(DbAttributes::DB_RESPONSE_STATUS_CODE, $prefix);
             $span->setAttribute(ErrorAttributes::ERROR_TYPE, $exception !== null ? $exception::class : ($prefix ?? ErrorAttributes::ERROR_TYPE_VALUE_OTHER));
-            // Redis quotes the input it rejects, as in "unknown command 'x'", and that input can be a value.
-            $span->setStatus(StatusCode::STATUS_ERROR, preg_replace(['/\'[^\']*\'/', '/`[^`]*`/'], ["'?'", '`?`'], $error ?? '') ?? '');
+            $span->setStatus(StatusCode::STATUS_ERROR, self::withoutQuotedInput($error ?? ''));
         }
 
         $span->end();
+    }
+
+    /**
+     * Redis quotes the input it rejects, as in "unknown command 'x'", and that input can be a
+     * value. The input can itself contain a quote, so one quote does not show where it ends:
+     * everything from the first quote of the message to the last is replaced.
+     */
+    private static function withoutQuotedInput(string $error): string
+    {
+        return preg_replace('/[\'`].*[\'`]/s', "'?'", $error) ?? '';
     }
 }
