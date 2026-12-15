@@ -130,7 +130,29 @@ new Monolog\LogRecord(
  */
 ```
 
-Alternatively, if your `context` and `extra` keys do not conflict with OpenTelemetry Semantic Conventions for Attribute keys, you can set `OTEL_PHP_MONOLOG_ATTRIB_MODE=otel` and they will be sent directly as Attributes. Example:
+Alternatively, if your `context` and `extra` keys do not conflict with OpenTelemetry Semantic Conventions for Attribute keys, you can use the `otel` mode and they will be sent directly as Attributes.
+
+With [SDK autoloading](https://opentelemetry.io/docs/instrumentation/php/sdk/#autoloading), set `OTEL_PHP_MONOLOG_ATTRIB_MODE=otel`, or set the mode in a declarative configuration file:
+
+```yaml
+instrumentation/development:
+  php:
+    monolog:
+      attribute_mode: otel
+```
+
+With `OTEL_CONFIG_FILE` set, the mode is read from the file alone, and the variable is ignored.
+
+Both are read by the SDK autoloader, so they have no effect when the SDK is set up by hand. In that case, or to choose the mode of one handler, pass a `HandlerConfiguration`:
+
+```php
+use OpenTelemetry\Contrib\Logs\Monolog\Handler;
+use OpenTelemetry\Contrib\Logs\Monolog\HandlerConfiguration;
+
+$handler = new Handler($loggerProvider, 'info', true, null, new HandlerConfiguration(mode: Handler::MODE_OTEL));
+```
+
+Example:
 
 ```php
 new Monolog\LogRecord(

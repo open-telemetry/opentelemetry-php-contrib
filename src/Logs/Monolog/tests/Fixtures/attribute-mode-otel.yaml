@@ -1,0 +1,6 @@
+file_format: "1.0"
+
+instrumentation/development:
+  php:
+    monolog:
+      attribute_mode: otel

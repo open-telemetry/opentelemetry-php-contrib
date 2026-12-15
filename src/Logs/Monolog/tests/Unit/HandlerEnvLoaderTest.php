@@ -38,6 +38,7 @@ class HandlerEnvLoaderTest extends TestCase
         $this->env->method('enum')->willReturn(null);
 
         $config = (new HandlerEnvLoader())->load($this->env, $this->registry, $this->context);
+        $this->assertInstanceOf(HandlerConfiguration::class, $config);
 
         $this->assertSame(Handler::DEFAULT_MODE, $config->mode);
     }
@@ -45,10 +46,11 @@ class HandlerEnvLoaderTest extends TestCase
     public function test_load_returns_mode_from_env(): void
     {
         $this->env->method('enum')
-            ->with(Handler::OTEL_PHP_MONOLOG_ATTRIB_MODE, Handler::MODES)
+            ->with(HandlerEnvLoader::OTEL_PHP_MONOLOG_ATTRIB_MODE, Handler::MODES)
             ->willReturn(Handler::MODE_OTEL);
 
         $config = (new HandlerEnvLoader())->load($this->env, $this->registry, $this->context);
+        $this->assertInstanceOf(HandlerConfiguration::class, $config);
 
         $this->assertSame(Handler::MODE_OTEL, $config->mode);
     }
