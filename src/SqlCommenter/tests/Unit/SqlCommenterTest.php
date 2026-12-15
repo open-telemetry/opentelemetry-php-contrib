@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Tests\SqlCommenter\tests\Unit;
 
+use OpenTelemetry\API\Instrumentation\Configurator;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\Context\Propagation\ArrayAccessGetterSetter;
@@ -94,9 +95,31 @@ class SqlCommenterTest extends TestCase
     {
         $commenter = new SqlCommenter(null);
         $_SERVER['OTEL_PHP_SQLCOMMENTER_PREPEND'] = false;
-        $query = 'SELECT 1';
-        $result = $commenter->inject($query);
-        // With no configured propagator, uses Globals::propagator() (noop by default)
+        $scope = Configurator::create()
+            ->withPropagator(new SqlCommenterTestPropagator())
+            ->activate();
+
+        try {
+            $result = $commenter->inject('SELECT 1');
+        } finally {
+            $scope->detach();
+        }
+
+        $this->assertSame("SELECT 1/*key1='value1',key2='value2',key3='value3'*/", $result);
+    }
+
+    public function testInjectWithNullPropagatorAndNoGlobalAddsNoComment()
+    {
+        $commenter = new SqlCommenter(null);
+        $_SERVER['OTEL_PHP_SQLCOMMENTER_PREPEND'] = false;
+        $scope = Configurator::createNoop()->activate();
+
+        try {
+            $result = $commenter->inject('SELECT 1');
+        } finally {
+            $scope->detach();
+        }
+
         $this->assertSame('SELECT 1', $result);
     }
 
