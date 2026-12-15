@@ -18,6 +18,8 @@ final class HttpConfigTest extends TestCase
         $config = new HttpConfig();
         $this->assertInstanceOf(DefaultSanitizer::class, $config->sanitizer);
         $this->assertSame(HttpConfig::HTTP_METHODS, $config->knownHttpMethods);
+        $this->assertEquals(new HttpClientConfig(), $config->client);
+        $this->assertEquals(new HttpServerConfig(), $config->server);
     }
 
     public function testCustomValues(): void
