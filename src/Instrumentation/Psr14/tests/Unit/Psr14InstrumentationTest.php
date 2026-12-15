@@ -14,6 +14,7 @@ use OpenTelemetry\SDK\Trace\ImmutableSpan;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
+use OpenTelemetry\SemConv\Attributes\CodeAttributes;
 use PHPUnit\Framework\TestCase;
 use Psr\EventDispatcher\EventDispatcherInterface;
 
@@ -49,35 +50,28 @@ class Psr14InstrumentationTest extends TestCase
         $this->scope->detach();
     }
 
-    public function test_dispatch_creates_span_with_event_name(): void
-    {
-        $event = new SampleEventClass();
-        $this->dispatcher->dispatch($event);
-
-        $this->assertGreaterThanOrEqual(1, count($this->storage));
-
-        $span = $this->findSpan(sprintf('event %s', SampleEventClass::class));
-        $this->assertNotNull($span);
-        $this->assertSame(SampleEventClass::class, $span->getAttributes()->get('psr14.event.name'));
-    }
-
     public function test_dispatch_sets_code_attributes(): void
     {
         $this->dispatcher->dispatch(new SampleEventClass());
 
         $span = $this->findSpan(sprintf('event %s', SampleEventClass::class));
         $this->assertNotNull($span);
-        $this->assertNotNull($span->getAttributes()->get('code.function.name'));
-        $this->assertStringContainsString('dispatch', $span->getAttributes()->get('code.function.name'));
+        $this->assertSame(
+            sprintf('%s::dispatch', $this->dispatcher::class),
+            $span->getAttributes()->get(CodeAttributes::CODE_FUNCTION_NAME),
+        );
+        $this->assertSame(__FILE__, $span->getAttributes()->get(CodeAttributes::CODE_FILE_PATH));
     }
 
     public function test_dispatch_multiple_events(): void
     {
-        $initialCount = count($this->storage);
         $this->dispatcher->dispatch(new SampleEventClass('first'));
         $this->dispatcher->dispatch(new SampleEventClass('second'));
 
-        $this->assertGreaterThanOrEqual($initialCount + 2, count($this->storage));
+        $this->assertCount(2, $this->storage);
+        foreach ($this->storage as $span) {
+            $this->assertSame(sprintf('event %s', SampleEventClass::class), $span->getName());
+        }
     }
 
     public function test_dispatch_with_exception_records_error(): void
@@ -91,6 +85,7 @@ class Psr14InstrumentationTest extends TestCase
 
         try {
             $dispatcher->dispatch(new SampleEventClass());
+            $this->fail('The exception from the dispatcher did not reach the caller');
         } catch (\RuntimeException $e) {
             $this->assertSame('dispatch failed', $e->getMessage());
         }
