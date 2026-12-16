@@ -367,8 +367,9 @@ class CurlInstrumentation
                         /** @psalm-suppress PossiblyNullIterator */
                         foreach ($handles as $cHandle => &$metadata) {
                             if ($metadata['finished'] == false) {
+                                $finishedSpan = $metadata['span'];
                                 $metadata['finished'] = true;
-                                self::finishMultiSpan(CURLE_OK, $cHandle, $curlHandleToAttributes, $metadata['span']); // there is no way to get information if it was OK or not without calling curl_multi_info_read
+                                self::finishMultiSpan(CURLE_OK, $cHandle, $curlHandleToAttributes, $finishedSpan); // there is no way to get information if it was OK or not without calling curl_multi_info_read
                             }
                         }
 
@@ -407,8 +408,9 @@ class CurlInstrumentation
                         }
 
                         /** @psalm-suppress PossiblyNullArrayAccess */
+                        $span = $currentHandle['span'];
                         $currentHandle['finished'] = true;
-                        self::finishMultiSpan($retVal['result'], $retVal['handle'], $curlHandleToAttributes, $currentHandle['span']);
+                        self::finishMultiSpan($retVal['result'], $retVal['handle'], $curlHandleToAttributes, $span);
                     }
                 }
             }
