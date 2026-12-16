@@ -291,6 +291,38 @@ final class RedisTracerTest extends TestCase
         $this->assertCount(1, $span->getEvents());
     }
 
+    public function test_an_exception_is_recorded_as_it_was_thrown(): void
+    {
+        $tracer = $this->tracer();
+
+        $tracer->end($tracer->start(new Command('incr', ['key'])), new RuntimeException('ERR value is not an integer or out of range'));
+
+        $event = $this->span()->getEvents()[0];
+        $this->assertSame('exception', $event->getName());
+        $this->assertSame('ERR value is not an integer or out of range', $event->getAttributes()->get('exception.message'));
+        $this->assertTrue($event->getAttributes()->has('exception.stacktrace'));
+    }
+
+    public function test_input_quoted_in_the_message_of_an_exception_is_redacted(): void
+    {
+        $tracer = $this->tracer();
+
+        $tracer->end(
+            $tracer->start(new Command('foo', ['password123'])),
+            new RuntimeException("ERR unknown command 'FOO', with args beginning with: 'password123'"),
+        );
+
+        $span = $this->span();
+        $this->assertSame("ERR unknown command '?'", $span->getStatus()->getDescription());
+        $this->assertCount(1, $span->getEvents());
+        $event = $span->getEvents()[0];
+        $this->assertSame('exception', $event->getName());
+        $this->assertSame(RuntimeException::class, $event->getAttributes()->get('exception.type'));
+        $this->assertSame("ERR unknown command '?'", $event->getAttributes()->get('exception.message'));
+        // The stack trace starts with the message.
+        $this->assertFalse($event->getAttributes()->has('exception.stacktrace'));
+    }
+
     public function test_an_exception_that_is_not_a_reply(): void
     {
         $tracer = $this->tracer();

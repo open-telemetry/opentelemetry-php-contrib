@@ -77,6 +77,7 @@ final class PredisInstrumentationTest extends TestCase
             self::PIPELINE,
             MultiExec::class . '::__construct',
             MultiExec::class . '::executeCommand',
+            MultiExec::class . '::reset',
             MultiExec::class . '::discard',
             MultiExec::class . '::execute',
         ], $this->hooks->hooked());

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Contrib\Instrumentation\Redis;
 
+use function array_key_last;
 use function array_pop;
 use function array_slice;
 use function in_array;
@@ -248,10 +249,17 @@ abstract class PhpRedisApiInstrumentation implements Instrumentation
                     $arguments = $commandName === null ? array_slice($params, 1) : $params;
                     $neverQueued = in_array(strtoupper($name), self::NEVER_QUEUED, true);
 
-                    if (!$neverQueued && $this->currentMode($client) !== self::ATOMIC) {
+                    if ($this->currentMode($client) === self::ATOMIC) {
+                        $this->dropAbandoned($client);
+                    } elseif (!$neverQueued) {
+                        // A subclass that overrides a command method and calls the parent's runs
+                        // this hook for both, and the client queues the command once.
+                        $outer = $this->innermost($client);
+                        $repeated = $outer instanceof QueuedCall && $outer->class !== $class && $outer->name === $name;
+
                         // Added to the queue when the call ends, if the client did queue it. Only
                         // the first commands of a batch are rendered, so nothing is rendered here.
-                        $this->push($client, new QueuedCall($name, $arguments));
+                        $this->push($client, $repeated ? null : new QueuedCall($name, $arguments, $class));
 
                         return;
                     }
@@ -260,6 +268,20 @@ abstract class PhpRedisApiInstrumentation implements Instrumentation
                     $start($client, new Command($name, $arguments), $class, $function, $filename, $lineno, $neverQueued);
                 },
                 postHook: $postHook,
+            );
+        }
+
+        foreach (['multi', 'pipeline'] as $method) {
+            /** @psalm-suppress UnusedClosureParam */
+            $hookManager->hook(
+                $class,
+                $method,
+                preHook: function (object $client): void {
+                    // A client that is already queueing keeps what it has queued, and adds to it.
+                    if ($this->currentMode($client) === self::ATOMIC) {
+                        $this->dropAbandoned($client);
+                    }
+                },
             );
         }
 
@@ -291,6 +313,23 @@ abstract class PhpRedisApiInstrumentation implements Instrumentation
             },
             postHook: $postHook,
         );
+    }
+
+    /**
+     * Drops the commands of a batch that was never sent. A client that is not queueing has none:
+     * closing the connection, or losing it, puts the client back in that mode, and the commands it
+     * had queued are gone without `exec()` or `discard()`.
+     */
+    private function dropAbandoned(object $client): void
+    {
+        unset($this->queued[$client]);
+    }
+
+    private function innermost(object $client): QueuedCall|ReportedCall|null
+    {
+        $calls = $this->calls[$client] ?? [];
+
+        return $calls === [] ? null : $calls[array_key_last($calls)];
     }
 
     private function push(object $client, QueuedCall|ReportedCall|null $call): void

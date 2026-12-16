@@ -35,12 +35,15 @@ final class RecordingHookManager implements HookManagerInterface
         return isset($this->hooks[$method]);
     }
 
-    public function pre(string $method, mixed $target, array $params = []): void
+    /**
+     * @param string|null $calledOn the class whose method runs, when it is a subclass that overrides the hooked one
+     */
+    public function pre(string $method, mixed $target, array $params = [], ?string $calledOn = null): void
     {
         [$class, $function] = explode('::', $method);
         $hook = $this->hooks[$method][0] ?? null;
         if ($hook !== null) {
-            $hook($target, $params, $class, $function, '/app/index.php', 12);
+            $hook($target, $params, $calledOn ?? $class, $function, '/app/index.php', 12);
         }
     }
 

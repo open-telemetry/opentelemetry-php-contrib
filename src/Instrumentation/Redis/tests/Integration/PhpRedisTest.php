@@ -6,6 +6,7 @@ namespace OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Integration;
 
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
+use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\RedisThatOverridesSet;
 use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\UsesRedisWhenSerialized;
 use OpenTelemetry\TestUtils\TestState;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
@@ -168,6 +169,57 @@ final class PhpRedisTest extends TestCase
         $span = $this->span(1);
         $this->assertSame('SET', $span->getName());
         $this->assertSame('SET new ?', $span->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_commands_queued_before_the_connection_was_closed_are_not_in_a_later_batch(): void
+    {
+        $host = getenv('REDIS_HOST') ?: 'localhost';
+
+        $this->redis->multi();
+        $this->redis->set('a', '1');
+        $this->redis->close();
+        $this->redis->connect($host, 6379);
+        $this->redis->pipeline();
+        $this->redis->get('b');
+        $this->redis->exec();
+
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->span(0);
+        $this->assertSame('GET', $span->getName());
+        $this->assertSame('GET b', $span->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_a_transaction_that_is_started_twice_keeps_its_commands(): void
+    {
+        $this->redis->multi();
+        $this->redis->set('a', '1');
+        $this->redis->multi();
+        $this->redis->incr('a');
+        $replies = $this->redis->exec();
+
+        // Redis ran both, so both are reported.
+        $this->assertSame([true, 2], $replies);
+        $span = $this->span(0);
+        $this->assertSame('MULTI', $span->getName());
+        $this->assertSame('SET a ?; INCR a', $span->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_a_subclass_that_calls_the_method_it_overrides_queues_its_command_once(): void
+    {
+        if (version_compare((string) phpversion('redis'), '6.0.0', '<')) {
+            $this->markTestSkipped('The subclass is written for the method signatures of phpredis 6');
+        }
+
+        $redis = new RedisThatOverridesSet();
+        $redis->connect(getenv('REDIS_HOST') ?: 'localhost', 6379);
+        $redis->pipeline();
+        $redis->set('a', '1');
+        $redis->exec();
+
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->span(0);
+        $this->assertSame('SET', $span->getName());
+        $this->assertFalse($span->getAttributes()->has('db.operation.batch.size'));
     }
 
     public function test_a_command_sent_while_a_value_is_serialized_ends_its_own_span(): void

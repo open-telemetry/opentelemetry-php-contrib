@@ -115,10 +115,11 @@ The conventions ask that query text is only collected when sensitive values are 
   `ERR unknown command 'x'` is recorded as `ERR unknown command '?'`. The input can contain quotes of its own,
   so everything from the first quote of the error to the last is replaced.
 
-Two things can still carry what the application sent:
+- **An exception a client throws for such an error is recorded without that input as well.** Its message is
+  recorded as the status is, and its stack trace is left out, as the trace starts with the message. Any other
+  exception is recorded as it was thrown.
 
-- Keys are kept, so do not put secrets in key names.
-- When a client throws, the exception is recorded on the span as it was thrown, with its message.
+Keys are kept, so do not put secrets in key names.
 
 ## Configuration
 

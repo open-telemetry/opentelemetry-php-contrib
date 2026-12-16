@@ -73,7 +73,7 @@ final class RelayInstrumentationTest extends TestCase
     public function test_it_does_not_hook_what_is_not_a_command(): void
     {
         $notCommands = [
-            'connect', 'getHost', 'getMode', 'multi', 'pipeline', 'subscribe', '_prefix', '__construct',
+            'connect', 'getHost', 'getMode', 'subscribe', '_prefix', '__construct',
             // Relay's own.
             'addAllowPatterns', 'addIgnorePatterns', 'bytes', 'clearBytes', 'dispatchEvents', 'endpointId', 'getBytes',
             'idleTime', 'isTracked', 'listen', 'onFlushed', 'onInvalidated', 'option', 'pclose', 'readTimeout',

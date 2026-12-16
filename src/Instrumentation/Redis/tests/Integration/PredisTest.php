@@ -340,6 +340,125 @@ final class PredisTest extends TestCase
         $this->assertSame('5', $this->span(1)->getAttributes()->get('db.namespace'));
     }
 
+    public function test_a_select_in_a_pipeline_is_followed_when_another_command_fails(): void
+    {
+        $client = new Client(
+            ['host' => getenv('REDIS_HOST') ?: 'localhost', 'port' => 6379, 'database' => 3],
+            ['exceptions' => false],
+        );
+        $client->select(5);
+        $client->set('text', 'not a number');
+        $client->select(3);
+        $this->spanStorage->exchangeArray([]);
+
+        $client->pipeline(static function ($pipeline): void {
+            $pipeline->select(5);
+            $pipeline->incr('text');
+        });
+        $client->get('text');
+        $client->del('text');
+
+        $this->assertSame(StatusCode::STATUS_ERROR, $this->span(0)->getStatus()->getCode());
+        $this->assertSame('5', $this->span(1)->getAttributes()->get('db.namespace'));
+    }
+
+    public function test_a_select_that_fails_in_a_pipeline_is_not_followed(): void
+    {
+        $client = new Client(
+            ['host' => getenv('REDIS_HOST') ?: 'localhost', 'port' => 6379, 'database' => 3],
+            ['exceptions' => false],
+        );
+        $this->spanStorage->exchangeArray([]);
+
+        $client->pipeline(static function ($pipeline): void {
+            $pipeline->select(5);
+            $pipeline->select(99999);
+        });
+        $client->get('greeting');
+
+        $this->assertSame('5', $this->span(1)->getAttributes()->get('db.namespace'));
+    }
+
+    public function test_a_pipeline_that_throws_leaves_the_database_of_the_connection(): void
+    {
+        $this->client->select(7);
+        $this->client->set('text', 'not a number');
+        $this->client->select(5);
+        $this->spanStorage->exchangeArray([]);
+
+        try {
+            $this->client->pipeline(static function ($pipeline): void {
+                $pipeline->select(7);
+                $pipeline->incr('text');
+            });
+            $this->fail('The pipeline should have thrown');
+        } catch (ServerException) {
+        }
+        // Predis closed the connection to throw, and connects again to the database it was given.
+        $database = $this->client->executeRaw(['CLIENT', 'INFO']);
+        $this->client->get('greeting');
+        $this->client->select(7);
+        $this->client->del('text');
+
+        $this->assertStringContainsString(' db=3 ', (string) $database);
+        $this->assertSame('3', $this->span($this->lastSpan() - 2)->getAttributes()->get('db.namespace'));
+    }
+
+    public function test_a_select_in_a_transaction_is_followed_when_another_command_fails(): void
+    {
+        $this->client->select(5);
+        $this->client->set('text', 'not a number');
+        $this->client->select(3);
+        $this->spanStorage->exchangeArray([]);
+
+        try {
+            $this->client->transaction(static function ($transaction): void {
+                $transaction->select(5);
+                $transaction->incr('text');
+            });
+            $this->fail('The transaction should have thrown');
+        } catch (ServerException) {
+        }
+        $this->client->get('text');
+        $this->client->del('text');
+
+        $this->assertSame('5', $this->span(1)->getAttributes()->get('db.namespace'));
+    }
+
+    public function test_a_transaction_that_is_retried_reports_the_commands_of_the_attempt_that_ran(): void
+    {
+        $other = new Client(['host' => getenv('REDIS_HOST') ?: 'localhost', 'port' => 6379, 'database' => 3]);
+        $this->client->set('counter', '1');
+        $attempts = 0;
+
+        $this->client->transaction(
+            ['cas' => true, 'watch' => 'counter', 'retry' => 3],
+            static function ($transaction) use ($other, &$attempts): void {
+                $value = (int) $transaction->get('counter');
+                // Redis aborts the first attempt, as the key it watches changes before EXEC.
+                if ($attempts++ === 0) {
+                    $other->incr('counter');
+                }
+                $transaction->multi();
+                $transaction->set('counter', (string) ($value + 1));
+            },
+        );
+
+        $this->assertSame(2, $attempts);
+        $this->assertSame('3', $this->client->get('counter'));
+
+        $transactions = [];
+        foreach ($this->spanStorage as $span) {
+            if ($span->getAttributes()->get('code.function.name') === MultiExec::class . '::execute') {
+                $transactions[] = $span;
+            }
+        }
+        $this->assertCount(1, $transactions);
+        $this->assertSame('SET', $transactions[0]->getName());
+        $this->assertFalse($transactions[0]->getAttributes()->has('db.operation.batch.size'));
+        $this->assertSame('SET counter ?', $transactions[0]->getAttributes()->get('db.query.text'));
+    }
+
     /**
      * The index of the last span. Predis 2 sends MULTI through the client when the first command
      * is queued, which is a span of its own when that is before the transaction is executed.

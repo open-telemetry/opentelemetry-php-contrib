@@ -63,10 +63,11 @@ final class PhpRedisInstrumentationTest extends TestCase
 
     public function test_it_hooks_the_commands_of_the_extension(): void
     {
-        foreach (['get', 'set', 'hGetAll', 'rawcommand', 'exec', 'discard'] as $command) {
+        // multi() and pipeline() are hooked for the queue they start, and are not reported.
+        foreach (['get', 'set', 'hGetAll', 'rawcommand', 'exec', 'discard', 'multi', 'pipeline'] as $command) {
             $this->assertTrue($this->hooks->has(Redis::class . '::' . $command), $command);
         }
-        foreach (['connect', 'getHost', 'getMode', 'multi', 'pipeline', 'subscribe', '_prefix', '__construct'] as $other) {
+        foreach (['connect', 'getHost', 'getMode', 'subscribe', '_prefix', '__construct'] as $other) {
             $this->assertFalse($this->hooks->has(Redis::class . '::' . $other), $other);
         }
     }

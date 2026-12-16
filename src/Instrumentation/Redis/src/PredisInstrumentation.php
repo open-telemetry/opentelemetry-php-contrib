@@ -20,6 +20,7 @@ use Predis\Connection\NodeConnectionInterface;
 use Predis\Pipeline\Atomic;
 use Predis\Pipeline\Pipeline;
 use Predis\Response\ErrorInterface;
+use Predis\Response\ServerException;
 use Predis\Transaction\MultiExec;
 use Throwable;
 use WeakMap;
@@ -50,12 +51,13 @@ final class PredisInstrumentation implements Instrumentation
     public const NAME = 'predis';
 
     /**
-     * What each call that is running does, innermost last: the scope of its span, and the database
-     * it selects. A call that is not reported has a null scope, so that its end is not taken for
-     * the end of the call around it: Predis calls `executeCommand()` from within itself, to send
-     * `EVAL` when Redis does not know a script.
+     * What each call that is running does, innermost last: the scope of its span, its connection,
+     * and the database each `SELECT` among its commands selects, by the position of the command.
+     * A call that is not reported has a null scope, so that its end is not taken for the end of
+     * the call around it: Predis calls `executeCommand()` from within itself, to send `EVAL` when
+     * Redis does not know a script.
      *
-     * @var WeakMap<object, list<array{?ContextStorageScopeInterface, ?object, ?string, int}>>
+     * @var WeakMap<object, list<array{?ContextStorageScopeInterface, ?object, array<int, string>, int}>>
      */
     private WeakMap $calls;
 
@@ -75,9 +77,11 @@ final class PredisInstrumentation implements Instrumentation
     private WeakMap $clients;
 
     /**
-     * The commands each transaction has queued, and the database the last `SELECT` among them selects.
+     * The commands each transaction has queued, the database each `SELECT` among them selects, by
+     * the position of the command, and whether the transaction is done with them: it then starts
+     * over with the next command it queues.
      *
-     * @var WeakMap<object, array{BatchBuilder, ?string}>
+     * @var WeakMap<object, array{BatchBuilder, array<int, string>, bool}>
      */
     private WeakMap $queued;
 
@@ -103,21 +107,29 @@ final class PredisInstrumentation implements Instrumentation
             if (!is_object($client)) {
                 return;
             }
-            /** @var list<array{?ContextStorageScopeInterface, ?object, ?string, int}> $calls */
+            /** @var list<array{?ContextStorageScopeInterface, ?object, array<int, string>, int}> $calls */
             $calls = $this->calls[$client] ?? [];
-            [$scope, $connection, $database] = array_pop($calls) ?? [null, null, null, 0];
+            [$scope, $connection, $selects] = array_pop($calls) ?? [null, null, [], 0];
             if ($calls === []) {
                 unset($this->calls[$client]);
             } else {
                 $this->calls[$client] = $calls;
             }
 
-            $error = self::error($response);
-            if ($connection !== null && $database !== null && $exception === null && $error === null) {
-                $this->selected[$connection] = $database;
+            if ($connection instanceof ConnectionInterface) {
+                if ($exception === null) {
+                    $database = self::selected($selects, $response);
+                    if ($database !== null) {
+                        $this->selected[$connection] = $database;
+                    }
+                } elseif ($this->read(static fn (): bool => $connection->isConnected()) === false) {
+                    // A pipeline closes its connection when it throws for an error reply. Predis
+                    // connects again for the next command, to the database of the parameters.
+                    unset($this->selected[$connection]);
+                }
             }
 
-            $tracer->end($scope, $exception, $error);
+            $tracer->end($scope, $exception, self::error($response));
         };
 
         $hookManager->hook(
@@ -144,7 +156,7 @@ final class PredisInstrumentation implements Instrumentation
                         $lineno,
                     ),
                     $connection,
-                    self::selects($command->getId(), $arguments),
+                    self::selects($command->getId(), $arguments, []),
                 );
             },
             postHook: $postHook,
@@ -163,13 +175,15 @@ final class PredisInstrumentation implements Instrumentation
                 }
 
                 $commands = new BatchBuilder();
-                $database = null;
+                $selects = [];
+                $position = 0;
                 foreach ($queued as $command) {
                     if ($command instanceof CommandInterface) {
                         $arguments = $command->getArguments();
                         $commands->add($command->getId(), $arguments);
-                        $database = self::selects($command->getId(), $arguments) ?? $database;
+                        $selects = self::selects($command->getId(), $arguments, $selects, $position);
                     }
+                    $position++;
                 }
                 // An atomic pipeline wraps its commands in MULTI and EXEC.
                 $type = $pipeline instanceof Atomic ? Batch::MULTI : Batch::PIPELINE;
@@ -185,7 +199,7 @@ final class PredisInstrumentation implements Instrumentation
                         $lineno,
                     ),
                     $connection,
-                    $database,
+                    $selects,
                 );
             },
             postHook: $postHook,
@@ -225,10 +239,28 @@ final class PredisInstrumentation implements Instrumentation
                     return;
                 }
 
-                [$commands, $database] = $this->queued[$transaction] ?? [new BatchBuilder(), null];
+                [$commands, $selects, $done] = $this->queued[$transaction] ?? [new BatchBuilder(), [], false];
+                if ($done) {
+                    [$commands, $selects] = [new BatchBuilder(), []];
+                }
                 $arguments = $command->getArguments();
+                $selects = self::selects($command->getId(), $arguments, $selects, $commands->size());
                 $commands->add($command->getId(), $arguments);
-                $this->queued[$transaction] = [$commands, self::selects($command->getId(), $arguments) ?? $database];
+                $this->queued[$transaction] = [$commands, $selects, false];
+            },
+        );
+
+        // The transaction resets itself when it has sent its commands, and before it runs its
+        // callback again for a transaction Redis aborted. What it had queued is kept until then
+        // for the span, which ends after the reset.
+        $hookManager->hook(
+            MultiExec::class,
+            'reset',
+            postHook: function (MultiExec $transaction): void {
+                if (isset($this->queued[$transaction])) {
+                    [$commands, $selects] = $this->queued[$transaction];
+                    $this->queued[$transaction] = [$commands, $selects, true];
+                }
             },
         );
 
@@ -248,7 +280,7 @@ final class PredisInstrumentation implements Instrumentation
             preHook: function (MultiExec $transaction, array $params, string $class, string $function, ?string $filename, ?int $lineno) use ($tracer): void {
                 $connection = $this->read(fn (): mixed => ($this->clients[$transaction] ?? null)?->getConnection());
                 $connection = $connection instanceof ConnectionInterface ? $connection : null;
-                [$commands] = $this->queued[$transaction] ?? [new BatchBuilder(), null];
+                [$commands] = $this->queued[$transaction] ?? [new BatchBuilder(), [], false];
 
                 $this->push(
                     $transaction,
@@ -260,15 +292,15 @@ final class PredisInstrumentation implements Instrumentation
                         $lineno,
                     ),
                     $connection,
-                    null,
+                    [],
                     $commands->size(),
                 );
             },
             postHook: function (MultiExec $transaction, array $params, mixed $response, ?Throwable $exception) use ($tracer, $end): void {
-                [$commands, $database] = $this->queued[$transaction] ?? [new BatchBuilder(), null];
+                [$commands, $selects] = $this->queued[$transaction] ?? [new BatchBuilder(), [], false];
                 unset($this->queued[$transaction]);
 
-                /** @var list<array{?ContextStorageScopeInterface, ?object, ?string, int}> $calls */
+                /** @var list<array{?ContextStorageScopeInterface, ?object, array<int, string>, int}> $calls */
                 $calls = $this->calls[$transaction] ?? [];
                 $last = array_key_last($calls);
                 if ($last !== null) {
@@ -276,8 +308,15 @@ final class PredisInstrumentation implements Instrumentation
                     if ($commands->size() !== $calls[$last][3]) {
                         $tracer->describe($calls[$last][0], $commands->build(Batch::MULTI));
                     }
-                    $calls[$last][2] = $database;
+                    $calls[$last][2] = $selects;
                     $this->calls[$transaction] = $calls;
+
+                    // Redis ran every command, and the transaction throws for the first error
+                    // among their replies. A SELECT with a database Redis has does not fail.
+                    $connection = $calls[$last][1];
+                    if ($exception instanceof ServerException && $connection !== null && $selects !== []) {
+                        $this->selected[$connection] = $selects[array_key_last($selects)];
+                    }
                 }
 
                 $end($transaction, $params, $response, $exception);
@@ -302,26 +341,54 @@ final class PredisInstrumentation implements Instrumentation
     }
 
     /**
+     * @param array<int, string> $selects the database each `SELECT` of the call selects, by the position of the command
      * @param int $queued how many commands the call knew of when it started
      */
-    private function push(object $client, ?ContextStorageScopeInterface $scope, ?object $connection = null, ?string $database = null, int $queued = 0): void
+    private function push(object $client, ?ContextStorageScopeInterface $scope, ?object $connection = null, array $selects = [], int $queued = 0): void
     {
-        /** @var list<array{?ContextStorageScopeInterface, ?object, ?string, int}> $calls */
+        /** @var list<array{?ContextStorageScopeInterface, ?object, array<int, string>, int}> $calls */
         $calls = $this->calls[$client] ?? [];
-        $calls[] = [$scope, $connection, $database, $queued];
+        $calls[] = [$scope, $connection, $selects, $queued];
         $this->calls[$client] = $calls;
     }
 
     /**
-     * The database a command selects, or null for a command that selects none.
+     * Notes the database a command selects, if it is a `SELECT`.
      *
      * @param array<array-key, mixed> $arguments
+     * @param array<int, string> $selects the databases noted for the commands before this one
+     * @param int $position where the command is among those sent with it
+     * @return array<int, string>
      */
-    private static function selects(string $command, array $arguments): ?string
+    private static function selects(string $command, array $arguments, array $selects, int $position = 0): array
     {
         $database = $arguments[0] ?? null;
+        if (strtoupper($command) === 'SELECT' && is_scalar($database)) {
+            $selects[$position] = (string) $database;
+        }
 
-        return strtoupper($command) === 'SELECT' && is_scalar($database) ? (string) $database : null;
+        return $selects;
+    }
+
+    /**
+     * The database a call leaves the connection on, or null when it selected none. A `SELECT`
+     * that Redis replied to with an error selected nothing, whatever the other commands did.
+     *
+     * @param array<int, string> $selects
+     * @param mixed $response the response of a command, or those of a pipeline or a transaction
+     */
+    private static function selected(array $selects, mixed $response): ?string
+    {
+        $responses = is_array($response) ? $response : [$response];
+
+        $database = null;
+        foreach ($selects as $position => $each) {
+            if (!($responses[$position] ?? null) instanceof ErrorInterface) {
+                $database = $each;
+            }
+        }
+
+        return $database;
     }
 
     /**

@@ -83,6 +83,8 @@ final class PhpRedisApiInstrumentationTest extends TestCase
             FakeRedis::class . '::discard',
             FakeRedis::class . '::exec',
             FakeRedis::class . '::get',
+            FakeRedis::class . '::multi',
+            FakeRedis::class . '::pipeline',
             FakeRedis::class . '::rawCommand',
             FakeRedis::class . '::reset',
             FakeRedis::class . '::sContains',
@@ -225,6 +227,84 @@ final class PhpRedisApiInstrumentationTest extends TestCase
 
         $this->assertSame('RESET', $this->span(0)->getName());
         $this->assertSame('SET old ?; SET new ?', $this->span(1)->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_a_batch_that_was_never_sent_is_dropped_when_the_next_one_starts(): void
+    {
+        $this->redis->mode = 1;
+        $this->call('set', ['old', '1'], $this->redis);
+        // Closing the connection, or losing it, puts the client back in this mode.
+        $this->redis->mode = 0;
+        $this->call('pipeline', [], $this->redis);
+        $this->redis->mode = 2;
+        $this->call('get', ['new'], $this->redis);
+
+        $this->call('exec');
+
+        $span = $this->span(0);
+        $this->assertSame('GET', $span->getName());
+        $this->assertSame('GET new', $span->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_a_batch_that_was_never_sent_is_dropped_by_a_command_sent_at_once(): void
+    {
+        $this->redis->mode = 1;
+        $this->call('set', ['old', '1'], $this->redis);
+        $this->redis->mode = 0;
+        $this->call('get', ['key']);
+        $this->redis->mode = 1;
+        $this->call('set', ['new', '2'], $this->redis);
+
+        $this->call('exec');
+
+        $this->assertSame('GET', $this->span(0)->getName());
+        $this->assertSame('SET new ?', $this->span(1)->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_a_client_that_is_queueing_keeps_what_it_queued_when_asked_to_queue_again(): void
+    {
+        // phpredis returns the client from multi() in a transaction, and Redis still has its commands.
+        $this->redis->mode = 1;
+        $this->call('set', ['a', '1'], $this->redis);
+        $this->call('multi', [], $this->redis);
+        $this->call('set', ['b', '2'], $this->redis);
+
+        $this->call('exec');
+
+        $this->assertSame('SET a ?; SET b ?', $this->span(0)->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_a_subclass_that_calls_the_method_it_overrides_queues_its_command_once(): void
+    {
+        $set = FakeRedis::class . '::set';
+        $this->redis->mode = 2;
+        $this->hooks->pre($set, $this->redis, ['a', '1'], 'App\\Redis');
+        $this->hooks->pre($set, $this->redis, ['a', '1', null]);
+        $this->hooks->post($set, $this->redis, ['a', '1', null], $this->redis);
+        $this->hooks->post($set, $this->redis, ['a', '1'], $this->redis);
+
+        $this->call('exec');
+
+        $span = $this->span(0);
+        $this->assertSame('SET', $span->getName());
+        $this->assertFalse($span->getAttributes()->has('db.operation.batch.size'));
+    }
+
+    public function test_a_command_queued_from_within_another_is_queued_as_well(): void
+    {
+        // With a PHP serializer, set() serializes its value, and the value can use the client.
+        $set = FakeRedis::class . '::set';
+        $this->redis->mode = 2;
+        $this->hooks->pre($set, $this->redis, ['outer', 'value']);
+        $this->hooks->pre($set, $this->redis, ['inner', 'value']);
+        $this->hooks->post($set, $this->redis, ['inner', 'value'], $this->redis);
+        $this->hooks->post($set, $this->redis, ['outer', 'value'], $this->redis);
+
+        $this->call('exec');
+
+        $span = $this->span(0);
+        $this->assertSame('PIPELINE SET', $span->getName());
+        $this->assertSame('SET inner ?; SET outer ?', $span->getAttributes()->get('db.query.text'));
     }
 
     public function test_a_command_sent_from_within_another_ends_its_own_span(): void

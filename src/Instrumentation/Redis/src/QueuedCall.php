@@ -14,10 +14,12 @@ final class QueuedCall
 {
     /**
      * @param array<array-key, mixed> $arguments
+     * @param string $class the class whose method was called: the client's, or a subclass that overrides it
      */
     public function __construct(
         public readonly string $name,
         public readonly array $arguments,
+        public readonly string $class,
     ) {
     }
 }

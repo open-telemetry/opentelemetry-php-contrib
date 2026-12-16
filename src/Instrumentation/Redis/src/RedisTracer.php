@@ -9,6 +9,7 @@ use function in_array;
 use OpenTelemetry\API\Configuration\ConfigProperties;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Context as InstrumentationContext;
 use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\API\Trace\TracerInterface;
@@ -19,6 +20,7 @@ use OpenTelemetry\Contrib\Instrumentation\Redis\Configuration\RedisConfiguration
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
 use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
+use OpenTelemetry\SemConv\Attributes\ExceptionAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Incubating\Attributes\DbIncubatingAttributes;
 use OpenTelemetry\SemConv\Version;
@@ -210,7 +212,7 @@ final class RedisTracer
             $prefix = preg_match('/^[A-Z][A-Z0-9_]*$/', $word) === 1 ? $word : null;
 
             if ($exception !== null) {
-                $span->recordException($exception);
+                self::recordException($span, $exception);
             }
             $span->setAttribute(DbAttributes::DB_RESPONSE_STATUS_CODE, $prefix);
             $span->setAttribute(ErrorAttributes::ERROR_TYPE, $exception !== null ? $exception::class : ($prefix ?? ErrorAttributes::ERROR_TYPE_VALUE_OTHER));
@@ -218,6 +220,27 @@ final class RedisTracer
         }
 
         $span->end();
+    }
+
+    /**
+     * A client that throws for an error reply puts the reply in the message of its exception, with
+     * the input Redis quotes. Such an exception is recorded without that input, and without its
+     * stack trace, which starts with the message: where the command was called is on the span.
+     */
+    private static function recordException(SpanInterface $span, Throwable $exception): void
+    {
+        $message = $exception->getMessage();
+        $withoutInput = self::withoutQuotedInput($message);
+        if ($withoutInput === $message) {
+            $span->recordException($exception);
+
+            return;
+        }
+
+        $span->addEvent('exception', [
+            ExceptionAttributes::EXCEPTION_TYPE => $exception::class,
+            ExceptionAttributes::EXCEPTION_MESSAGE => $withoutInput,
+        ]);
     }
 
     /**
