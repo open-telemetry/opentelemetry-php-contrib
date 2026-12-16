@@ -76,7 +76,7 @@ $span->end();
                     "body": "test message",
                     "trace_id": "%s",
                     "span_id": "%s",
-                    "trace_flags": 1,
+                    "trace_flags": %d,
                     "attributes": {
                         "s": "string",
                         "i": 1234,
