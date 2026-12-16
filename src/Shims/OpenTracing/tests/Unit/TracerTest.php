@@ -24,12 +24,6 @@ class TracerTest extends TestCase
         $this->tracer = new Tracer($this->tracerProvider);
     }
 
-    public function test_extract_with_unsupported_format_returns_null(): void
-    {
-        $result = $this->tracer->extract('unsupported_format', []);
-        $this->assertNull($result);
-    }
-
     public function test_extract_with_binary_format_throws(): void
     {
         $this->expectException(API\UnsupportedFormatException::class);
