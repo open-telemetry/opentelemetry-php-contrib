@@ -12,7 +12,7 @@
         <directory name="tests"/>
     </projectFiles>
     <stubs>
-        <directory name="vendor/phalcon/ide-stubs/src"/>
+        <file name="vendor/phalcon/ide-stubs/src/Di/ServiceInterface.php"/>
     </stubs>
     <plugins>
         <pluginClass class="Psalm\PhpUnitPlugin\Plugin"/>
