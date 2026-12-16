@@ -7,8 +7,8 @@ namespace OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures;
 use Redis;
 
 /**
- * A client of an application's own, which does something of its own around a command. The hooks
- * of a method run for a method that overrides it too, so they run twice for one command here.
+ * A client of an application's own, which keeps a copy of what it sets. The hooks of a method run
+ * for a method that overrides it too, so they run three times here, for two commands.
  */
 final class RedisThatOverridesSet extends Redis
 {
@@ -16,6 +16,8 @@ final class RedisThatOverridesSet extends Redis
     #[\Override]
     public function set(string $key, mixed $value, mixed $options = null): Redis|string|bool
     {
+        parent::set($key . ':copy', $value, $options);
+
         return parent::set($key, $value, $options);
     }
 }

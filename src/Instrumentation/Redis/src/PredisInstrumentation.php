@@ -353,7 +353,8 @@ final class PredisInstrumentation implements Instrumentation
     }
 
     /**
-     * Notes the database a command selects, if it is a `SELECT`.
+     * Notes the database a command leaves the connection on: the one a `SELECT` selects, and the
+     * first for a `RESET`. Predis has no method for `RESET`, which can still be sent as a raw command.
      *
      * @param array<array-key, mixed> $arguments
      * @param array<int, string> $selects the databases noted for the commands before this one
@@ -362,10 +363,11 @@ final class PredisInstrumentation implements Instrumentation
      */
     private static function selects(string $command, array $arguments, array $selects, int $position = 0): array
     {
+        $command = strtoupper($command);
         $database = $arguments[0] ?? null;
-        if (strtoupper($command) === 'RESET') {
+        if ($command === 'RESET') {
             $selects[$position] = '0';
-        } elseif (strtoupper($command) === 'SELECT' && is_scalar($database)) {
+        } elseif ($command === 'SELECT' && is_scalar($database)) {
             $selects[$position] = (string) $database;
         }
 

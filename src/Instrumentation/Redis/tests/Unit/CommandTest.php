@@ -28,6 +28,9 @@ final class CommandTest extends TestCase
         yield 'members as an array' => ['sAddArray', ['set', ['secret', 'secret']], 'SADDARRAY set ? ?'];
         yield 'an array within an array' => ['xadd', ['stream', '*', ['field' => ['secret']]], 'XADD stream ? ? ?'];
         yield 'an empty array' => ['del', [[]], 'DEL'];
+        yield 'keys and values as a list' => ['mset', [['secret', 'secret']], 'MSET 0 ? ? ?'];
+        yield 'keys and values as a list, if not set' => ['msetnx', [['secret', 'secret']], 'MSETNX 0 ? ? ?'];
+        yield 'arrays within an array within an array' => ['xadd', ['stream', '*', ['field' => ['secret', ['secret']]]], 'XADD stream ? ? ?'];
         yield 'a numeric key of an array' => ['mset', [[7 => 'secret', 8 => 'secret']], 'MSET 7 ? ? ?'];
         yield 'options after the value' => ['set', ['key', 'value', ['EX' => 60]], 'SET key ? ? ?'];
         yield 'a password as an array' => ['auth', [['admin', 'hunter2']], 'AUTH ? ?'];
@@ -64,6 +67,16 @@ final class CommandTest extends TestCase
         $text = (new Command('del', array_fill(0, 100, 'key')))->queryText();
 
         $this->assertSame('DEL key' . str_repeat(' ?', 15) . ' ...', $text);
+    }
+
+    public function test_a_value_that_contains_itself_is_one_argument(): void
+    {
+        // phpredis stores such a value with a PHP serializer.
+        $value = [];
+        $value[] = &$value;
+
+        $this->assertSame('SET key ?', (new Command('set', ['key', $value]))->queryText());
+        $this->assertSame('MSET key ?', (new Command('mset', [['key' => $value]]))->queryText());
     }
 
     public function test_a_large_array_argument_is_cut(): void

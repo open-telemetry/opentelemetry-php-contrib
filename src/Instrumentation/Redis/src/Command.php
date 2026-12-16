@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace OpenTelemetry\Contrib\Instrumentation\Redis;
 
 use function array_is_list;
+use function array_key_first;
+use function count;
 use function in_array;
 use function is_array;
 use function is_scalar;
@@ -33,6 +35,12 @@ final class Command implements Operation
      * Commands whose first argument names the Lua script or function they run.
      */
     private const RUNS_STORED_PROCEDURE = ['EVALSHA', 'EVALSHA_RO', 'FCALL', 'FCALL_RO'];
+
+    /**
+     * Commands that phpredis and Relay take as one array of keys and values. Its keys are the keys
+     * Redis is sent, also when PHP sees the array as a list: `mSet(['a', 'b'])` sets the keys `0` and `1`.
+     */
+    private const TAKES_KEYS_AND_VALUES = ['MSET', 'MSETNX'];
 
     private const MAX_ARGUMENT_LENGTH = 128;
     private const MAX_ARGUMENTS = 16;
@@ -113,7 +121,7 @@ final class Command implements Operation
         $text = $this->name;
         $position = 0;
         $first = $arguments === [] ? null : $arguments[array_key_first($arguments)];
-        $flattened = count($arguments) === 1 && is_array($first) && in_array($this->name, ['MSET', 'MSETNX'], true)
+        $flattened = count($arguments) === 1 && is_array($first) && in_array($this->name, self::TAKES_KEYS_AND_VALUES, true)
             ? self::flatten($first, true)
             : self::flatten($arguments);
         foreach ($flattened as $argument) {
@@ -137,7 +145,12 @@ final class Command implements Operation
      * The arguments in the order Redis is sent them: an array argument gives its elements, each
      * after its key when the array is not a list. Lazy, as only the first arguments are rendered.
      *
+     * An array within an array argument is one value, and is not read: a value can be an array
+     * that contains itself, which has no end.
+     *
      * @param array<array-key, mixed> $arguments
+     * @param bool $withKeys whether each element is sent after its key
+     * @param bool $flattenArrays whether an element that is an array gives its own elements
      * @return iterable<mixed>
      */
     private static function flatten(array $arguments, bool $withKeys = false, bool $flattenArrays = true): iterable

@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Contrib\Instrumentation\Redis;
 
-use function array_key_last;
 use function array_pop;
 use function array_slice;
 use function in_array;
 use function is_string;
+use function is_subclass_of;
 use OpenTelemetry\API\Configuration\ConfigProperties;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Context;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\HookManagerInterface;
@@ -252,14 +252,14 @@ abstract class PhpRedisApiInstrumentation implements Instrumentation
                     if ($this->currentMode($client) === self::ATOMIC) {
                         $this->dropAbandoned($client);
                     } elseif (!$neverQueued) {
-                        // A subclass that overrides a command method and calls the parent's runs
-                        // this hook for both, and the client queues the command once.
-                        $outer = $this->innermost($client);
-                        $repeated = $outer instanceof QueuedCall && $outer->class !== $class && $outer->name === $name;
+                        // The hooks of a method run for a method that overrides it too. Only the
+                        // client's own method queues a command: an override queues what it calls
+                        // the parent's for, be that once, twice or not at all.
+                        $overrides = is_subclass_of($class, $this->clientClass());
 
                         // Added to the queue when the call ends, if the client did queue it. Only
                         // the first commands of a batch are rendered, so nothing is rendered here.
-                        $this->push($client, $repeated ? null : new QueuedCall($name, $arguments, $class));
+                        $this->push($client, $overrides ? null : new QueuedCall($name, $arguments));
 
                         return;
                     }
@@ -323,16 +323,6 @@ abstract class PhpRedisApiInstrumentation implements Instrumentation
     private function dropAbandoned(object $client): void
     {
         unset($this->queued[$client]);
-    }
-
-    private function innermost(object $client): QueuedCall|ReportedCall|null
-    {
-        $calls = $this->calls[$client] ?? [];
-        while ($calls !== [] && $calls[array_key_last($calls)] === null) {
-            array_pop($calls);
-        }
-
-        return $calls === [] ? null : $calls[array_key_last($calls)];
     }
 
     private function push(object $client, QueuedCall|ReportedCall|null $call): void

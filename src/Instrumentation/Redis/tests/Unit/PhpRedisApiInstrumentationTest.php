@@ -14,6 +14,8 @@ use OpenTelemetry\SDK\Trace\TracerProvider;
 use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\Configuration;
 use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\FakeRedis;
 use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\FakeRedisInstrumentation;
+use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\FakeRedisOfAnApplication;
+use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\FakeRedisOfAnApplicationExtended;
 use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\RecordingHookManager;
 use OpenTelemetry\TestUtils\TestState;
 use PHPUnit\Framework\TestCase;
@@ -278,7 +280,7 @@ final class PhpRedisApiInstrumentationTest extends TestCase
     {
         $set = FakeRedis::class . '::set';
         $this->redis->mode = 2;
-        $this->hooks->pre($set, $this->redis, ['a', '1'], 'App\\Redis');
+        $this->hooks->pre($set, $this->redis, ['a', '1'], FakeRedisOfAnApplication::class);
         $this->hooks->pre($set, $this->redis, ['a', '1', null]);
         $this->hooks->post($set, $this->redis, ['a', '1', null], $this->redis);
         $this->hooks->post($set, $this->redis, ['a', '1'], $this->redis);
@@ -288,6 +290,54 @@ final class PhpRedisApiInstrumentationTest extends TestCase
         $span = $this->span(0);
         $this->assertSame('SET', $span->getName());
         $this->assertFalse($span->getAttributes()->has('db.operation.batch.size'));
+    }
+
+    public function test_a_method_overridden_twice_queues_its_command_once(): void
+    {
+        $set = FakeRedis::class . '::set';
+        $this->redis->mode = 2;
+        $this->hooks->pre($set, $this->redis, ['a', '1'], FakeRedisOfAnApplicationExtended::class);
+        $this->hooks->pre($set, $this->redis, ['a', '1'], FakeRedisOfAnApplication::class);
+        $this->hooks->pre($set, $this->redis, ['a', '1']);
+        $this->hooks->post($set, $this->redis, ['a', '1'], $this->redis);
+        $this->hooks->post($set, $this->redis, ['a', '1'], $this->redis);
+        $this->hooks->post($set, $this->redis, ['a', '1'], $this->redis);
+
+        $this->call('exec');
+
+        $span = $this->span(0);
+        $this->assertSame('SET', $span->getName());
+        $this->assertFalse($span->getAttributes()->has('db.operation.batch.size'));
+    }
+
+    public function test_a_subclass_that_calls_the_method_it_overrides_twice_queues_both_commands(): void
+    {
+        $set = FakeRedis::class . '::set';
+        $this->redis->mode = 2;
+        $this->hooks->pre($set, $this->redis, ['a', '1'], FakeRedisOfAnApplication::class);
+        $this->call('set', ['a', '1'], $this->redis);
+        $this->call('set', ['a:copy', '1'], $this->redis);
+        $this->hooks->post($set, $this->redis, ['a', '1'], $this->redis);
+
+        $this->call('exec');
+
+        $span = $this->span(0);
+        $this->assertSame('PIPELINE SET', $span->getName());
+        $this->assertSame(2, $span->getAttributes()->get('db.operation.batch.size'));
+        $this->assertSame('SET a ?; SET a:copy ?', $span->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_a_subclass_that_does_not_call_the_method_it_overrides_queues_nothing(): void
+    {
+        $set = FakeRedis::class . '::set';
+        $this->redis->mode = 2;
+        $this->hooks->pre($set, $this->redis, ['a', '1'], FakeRedisOfAnApplication::class);
+        $this->hooks->post($set, $this->redis, ['a', '1'], $this->redis);
+        $this->call('get', ['a'], $this->redis);
+
+        $this->call('exec');
+
+        $this->assertSame('GET a', $this->span(0)->getAttributes()->get('db.query.text'));
     }
 
     public function test_a_command_queued_from_within_another_is_queued_as_well(): void

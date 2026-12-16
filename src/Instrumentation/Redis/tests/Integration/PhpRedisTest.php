@@ -204,7 +204,7 @@ final class PhpRedisTest extends TestCase
         $this->assertSame('SET a ?; INCR a', $span->getAttributes()->get('db.query.text'));
     }
 
-    public function test_a_subclass_that_calls_the_method_it_overrides_queues_its_command_once(): void
+    public function test_a_subclass_queues_the_commands_it_calls_the_method_it_overrides_for(): void
     {
         if (version_compare((string) phpversion('redis'), '6.0.0', '<')) {
             $this->markTestSkipped('The subclass is written for the method signatures of phpredis 6');
@@ -212,14 +212,18 @@ final class PhpRedisTest extends TestCase
 
         $redis = new RedisThatOverridesSet();
         $redis->connect(getenv('REDIS_HOST') ?: 'localhost', 6379);
+        $redis->select(3);
+        $this->spanStorage->exchangeArray([]);
         $redis->pipeline();
         $redis->set('a', '1');
-        $redis->exec();
+        $replies = $redis->exec();
 
+        $this->assertSame([true, true], $replies);
         $this->assertCount(1, $this->spanStorage);
         $span = $this->span(0);
-        $this->assertSame('SET', $span->getName());
-        $this->assertFalse($span->getAttributes()->has('db.operation.batch.size'));
+        $this->assertSame('PIPELINE SET', $span->getName());
+        $this->assertSame(2, $span->getAttributes()->get('db.operation.batch.size'));
+        $this->assertSame('SET a:copy ? ?; SET a ? ?', $span->getAttributes()->get('db.query.text'));
     }
 
     public function test_a_command_sent_while_a_value_is_serialized_ends_its_own_span(): void

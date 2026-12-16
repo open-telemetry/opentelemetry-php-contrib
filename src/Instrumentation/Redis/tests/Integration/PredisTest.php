@@ -9,6 +9,7 @@ use OpenTelemetry\SDK\Trace\ImmutableSpan;
 use OpenTelemetry\TestUtils\TestState;
 use PHPUnit\Framework\TestCase;
 use Predis\Client;
+use Predis\Command\RawCommand;
 use Predis\Response\ServerException;
 use Predis\Transaction\MultiExec;
 use RuntimeException;
@@ -145,6 +146,18 @@ final class PredisTest extends TestCase
         $this->assertSame('5', $this->span(1)->getAttributes()->get('db.namespace'));
         $this->assertSame('5', $this->span(2)->getAttributes()->get('db.namespace'));
         $this->assertSame('3', $this->span(3)->getAttributes()->get('db.namespace'));
+    }
+
+    public function test_the_database_is_the_first_after_a_reset(): void
+    {
+        $this->client->select(5);
+        // Predis has no method for RESET.
+        $this->client->executeCommand(new RawCommand('RESET'));
+        $this->client->get('greeting');
+
+        $this->assertSame('RESET', $this->span(1)->getName());
+        $this->assertSame('5', $this->span(1)->getAttributes()->get('db.namespace'));
+        $this->assertSame('0', $this->span(2)->getAttributes()->get('db.namespace'));
     }
 
     public function test_a_select_that_fails_does_not_change_the_database(): void
