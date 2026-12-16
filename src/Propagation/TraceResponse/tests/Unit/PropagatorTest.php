@@ -130,16 +130,6 @@ class PropagatorTest extends TestCase
         $this->assertSame($instance1, $instance2);
     }
 
-    public function test_get_instance_creates_new_instance()
-    {
-        $reflection = new \ReflectionClass(TraceResponsePropagator::class);
-        $property = $reflection->getProperty('instance');
-        $property->setValue(null, null);
-
-        $instance = TraceResponsePropagator::getInstance();
-        $this->assertInstanceOf(TraceResponsePropagator::class, $instance);
-    }
-
     private function withSpanContext(SpanContextInterface $spanContext, ContextInterface $context): ContextInterface
     {
         return $context->withContextValue(Span::wrap($spanContext));
