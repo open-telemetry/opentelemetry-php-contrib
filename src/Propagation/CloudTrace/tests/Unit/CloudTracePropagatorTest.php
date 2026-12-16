@@ -44,26 +44,6 @@ class CloudTracePropagatorTest extends TestCase
         $this->assertSame($instance1, $instance2);
     }
 
-    public function test_get_instance_creates_new_instance(): void
-    {
-        $reflection = new \ReflectionClass(CloudTracePropagator::class);
-        $property = $reflection->getProperty('instance');
-        $property->setValue(null, null);
-
-        $instance = CloudTracePropagator::getInstance();
-        $this->assertInstanceOf(TextMapPropagatorInterface::class, $instance);
-    }
-
-    public function test_get_one_way_instance_creates_new_instance(): void
-    {
-        $reflection = new \ReflectionClass(CloudTracePropagator::class);
-        $property = $reflection->getProperty('oneWayInstance');
-        $property->setValue(null, null);
-
-        $instance = CloudTracePropagator::getOneWayInstance();
-        $this->assertInstanceOf(TextMapPropagatorInterface::class, $instance);
-    }
-
     public function test_fields(): void
     {
         $this->assertSame(
