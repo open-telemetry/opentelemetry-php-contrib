@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace OpenTelemetry\Contrib\Ci;
 
 /**
- * Each project's CI badge, required in its README, and the project
- * list --generate writes into the root README. See README.md in
- * .github/ci.
+ * Each project's CI and coverage badges, required in its README, and
+ * the project list --generate writes into the root README. See
+ * README.md in .github/ci.
  */
 final class Badges
 {
@@ -16,12 +16,23 @@ final class Badges
 
     // Split repositories publish the READMEs, so badges link back here.
     private const ACTIONS = 'https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows';
+    private const CODECOV_BADGE = 'https://codecov.io/gh/open-telemetry/opentelemetry-php-contrib/branch/main/graph/badge.svg';
+    private const CODECOV = 'https://app.codecov.io/gh/open-telemetry/opentelemetry-php-contrib';
 
     public static function badge(Project $project): string
     {
         $workflow = self::ACTIONS . '/' . basename(Workflows::path($project));
 
         return "[![CI]($workflow/badge.svg?branch=main)]($workflow?query=branch%3Amain)";
+    }
+
+    // php-project.yml uploads each project's coverage with its name as
+    // the Codecov flag.
+    public static function coverage(Project $project): string
+    {
+        $flag = rawurlencode($project->name);
+
+        return sprintf('[![Coverage](%s?flag=%s)](%s?flags%%5B0%%5D=%s)', self::CODECOV_BADGE, $flag, self::CODECOV, $flag);
     }
 
     /**
@@ -38,9 +49,10 @@ final class Badges
             return null;
         }
         usort($projects, fn (Project $a, Project $b) => strcmp($a->name, $b->name));
-        $list = "| Project | CI |\n|---|---|\n";
+        $list = "| Project | CI | Coverage |\n|---|---|---|\n";
         foreach ($projects as $project) {
-            $list .= sprintf("| [%s](src/%s) | %s |\n", $project->name, $project->name, self::badge($project));
+            $coverage = $project->tested ? self::coverage($project) : '';
+            $list .= sprintf("| [%s](src/%s) | %s | %s |\n", $project->name, $project->name, self::badge($project), $coverage);
         }
         $from = $start + strlen(self::START . "\n");
 
@@ -48,7 +60,7 @@ final class Badges
     }
 
     /**
-     * Projects whose README lacks its badge, and a root project list
+     * Projects whose README lacks one of its badges, and a root project list
      * that is missing or stale, as GitHub annotations.
      *
      * @param list<Project> $projects the projects CI runs
@@ -64,6 +76,10 @@ final class Badges
             $badge = self::badge($project);
             if (!str_contains($readmes[$path] ?? '', $badge)) {
                 $problems[] = self::error($path, "$path has no CI badge. Add this line: $badge");
+            }
+            $coverage = self::coverage($project);
+            if ($project->tested && !str_contains($readmes[$path] ?? '', $coverage)) {
+                $problems[] = self::error($path, "$path has no coverage badge. Add this line: $coverage");
             }
         }
 

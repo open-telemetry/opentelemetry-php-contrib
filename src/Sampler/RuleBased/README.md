@@ -1,6 +1,7 @@
 # RuleBasedSampler
 
 [![CI](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-sampler-rulebased.yml/badge.svg?branch=main)](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-sampler-rulebased.yml?query=branch%3Amain)
+[![Coverage](https://codecov.io/gh/open-telemetry/opentelemetry-php-contrib/branch/main/graph/badge.svg?flag=Sampler%2FRuleBased)](https://app.codecov.io/gh/open-telemetry/opentelemetry-php-contrib?flags%5B0%5D=Sampler%2FRuleBased)
 
 Allows sampling based on a list of rule sets.
 
