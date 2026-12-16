@@ -363,7 +363,9 @@ final class PredisInstrumentation implements Instrumentation
     private static function selects(string $command, array $arguments, array $selects, int $position = 0): array
     {
         $database = $arguments[0] ?? null;
-        if (strtoupper($command) === 'SELECT' && is_scalar($database)) {
+        if (strtoupper($command) === 'RESET') {
+            $selects[$position] = '0';
+        } elseif (strtoupper($command) === 'SELECT' && is_scalar($database)) {
             $selects[$position] = (string) $database;
         }
 

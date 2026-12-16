@@ -112,7 +112,11 @@ final class Command implements Operation
     {
         $text = $this->name;
         $position = 0;
-        foreach (self::flatten($arguments) as $argument) {
+        $first = $arguments === [] ? null : $arguments[array_key_first($arguments)];
+        $flattened = count($arguments) === 1 && is_array($first) && in_array($this->name, ['MSET', 'MSETNX'], true)
+            ? self::flatten($first, true)
+            : self::flatten($arguments);
+        foreach ($flattened as $argument) {
             if ($position === self::MAX_ARGUMENTS) {
                 $text .= ' ...';
 
@@ -136,15 +140,15 @@ final class Command implements Operation
      * @param array<array-key, mixed> $arguments
      * @return iterable<mixed>
      */
-    private static function flatten(array $arguments, bool $withKeys = false): iterable
+    private static function flatten(array $arguments, bool $withKeys = false, bool $flattenArrays = true): iterable
     {
         /** @psalm-suppress MixedAssignment */
         foreach ($arguments as $key => $argument) {
             if ($withKeys) {
                 yield $key;
             }
-            if (is_array($argument)) {
-                yield from self::flatten($argument, !array_is_list($argument));
+            if ($flattenArrays && is_array($argument)) {
+                yield from self::flatten($argument, !array_is_list($argument), false);
             } else {
                 yield $argument;
             }

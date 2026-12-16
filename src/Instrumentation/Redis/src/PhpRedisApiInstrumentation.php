@@ -328,6 +328,9 @@ abstract class PhpRedisApiInstrumentation implements Instrumentation
     private function innermost(object $client): QueuedCall|ReportedCall|null
     {
         $calls = $this->calls[$client] ?? [];
+        while ($calls !== [] && $calls[array_key_last($calls)] === null) {
+            array_pop($calls);
+        }
 
         return $calls === [] ? null : $calls[array_key_last($calls)];
     }
