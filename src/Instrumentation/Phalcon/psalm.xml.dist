@@ -11,6 +11,9 @@
         <directory name="src"/>
         <directory name="tests"/>
     </projectFiles>
+    <stubs>
+        <file name="vendor/phalcon/ide-stubs/src/Di/ServiceInterface.php"/>
+    </stubs>
     <plugins>
         <pluginClass class="Psalm\PhpUnitPlugin\Plugin"/>
     </plugins>
