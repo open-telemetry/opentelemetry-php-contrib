@@ -1,6 +1,7 @@
 # Install auto instrumentation with one command.
 
 [![CI](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-autoinstrumentationinstaller.yml/badge.svg?branch=main)](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-autoinstrumentationinstaller.yml?query=branch%3Amain)
+[![Coverage](https://codecov.io/gh/open-telemetry/opentelemetry-php-contrib/branch/main/graph/badge.svg?flag=AutoInstrumentationInstaller)](https://app.codecov.io/gh/open-telemetry/opentelemetry-php-contrib?flags%5B0%5D=AutoInstrumentationInstaller)
 
 This directory contains two scripts that helps install auto-instrumentation support and run application.
 
