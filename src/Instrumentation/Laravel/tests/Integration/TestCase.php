@@ -15,12 +15,14 @@ abstract class TestCase extends BaseTestCase
 {
     protected ArrayObject $storage;
 
+    /** @psalm-suppress PossiblyUnusedMethod */
     #[Before]
     public function setUpTestStorage(): void
     {
         $this->storage = TestStorage::getInstance();
     }
 
+    /** @psalm-suppress PossiblyUnusedMethod */
     #[After]
     public function tearDownTestStorage(): void
     {

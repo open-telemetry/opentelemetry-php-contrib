@@ -5,6 +5,7 @@
 [![Latest Version](http://poser.pugx.org/open-telemetry/symfony-sdk-bundle/v/unstable)](https://packagist.org/packages/open-telemetry/symfony-sdk-bundle/)
 [![Stable](http://poser.pugx.org/open-telemetry/symfony-sdk-bundle/v/stable)](https://packagist.org/packages/open-telemetry/symfony-sdk-bundle/)
 [![CI](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-symfony.yml/badge.svg?branch=main)](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-symfony.yml?query=branch%3Amain)
+[![Coverage](https://codecov.io/gh/open-telemetry/opentelemetry-php-contrib/branch/main/graph/badge.svg?flag=Symfony)](https://app.codecov.io/gh/open-telemetry/opentelemetry-php-contrib?flags%5B0%5D=Symfony)
 
 This is a read-only subtree split of https://github.com/open-telemetry/opentelemetry-php-contrib.
 

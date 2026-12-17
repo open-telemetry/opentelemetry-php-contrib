@@ -8,14 +8,13 @@ final class MongoDBCollectionExtractor
 {
     public static function extract(object $command): ?string
     {
-        /** @var mixed $maybeCollectionName */
-        $maybeCollectionName = array_values((array) $command)[0] ?? null;
+        $fields = (array) $command;
 
-        // Special case for getMore
+        // getMore names the cursor ID first and the collection in its own field.
         /** @var mixed $maybeCollectionName */
-        $maybeCollectionName = is_array($maybeCollectionName)
-            ? $maybeCollectionName['collection'] ?? null
-            : $maybeCollectionName;
+        $maybeCollectionName = array_key_first($fields) === 'getMore'
+            ? $fields['collection'] ?? null
+            : array_values($fields)[0] ?? null;
 
         return is_string($maybeCollectionName) ? $maybeCollectionName : null;
     }

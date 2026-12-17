@@ -11,10 +11,6 @@ use Nevay\SPI\ServiceLoader;
 use OpenTelemetry\API\Configuration\Config\ComponentProvider;
 use OpenTelemetry\API\Configuration\ConfigEnv\EnvComponentLoader;
 
-if (!class_exists(ServiceLoader::class)) {
-    return;
-}
-
 ServiceLoader::register(EnvComponentLoader::class, \OpenTelemetry\Contrib\Instrumentation\HttpConfig\ConfigEnv\InstrumentationConfigurationHttpConfig::class);
 
 ServiceLoader::register(ComponentProvider::class, \OpenTelemetry\Contrib\Instrumentation\HttpConfig\Config\InstrumentationConfigurationHttpConfig::class);

@@ -29,9 +29,9 @@
     "phpbench/phpbench": "^1.2",
     "phpstan/phpstan": "^1.1",
     "phpstan/phpstan-phpunit": "^1.0",
-    "psalm/plugin-phpunit": "^0.19.2",
+    "psalm/plugin-phpunit": "^0.19.2 || ^0.22",
     "phpunit/phpunit": "^9.5",
-    "vimeo/psalm": "^6.4"
+    "vimeo/psalm": "^6.4 || ^7.0"
   },
   "config": {
     "allow-plugins": {

@@ -34,7 +34,7 @@ require __DIR__ . '/vendor/autoload.php';
 
 $matrix = new Matrix(
     supported: ['8.1', '8.2', '8.3', '8.4'],
-    experimental: ['8.5'],
+    experimental: ['8.5', '8.6'],
     coverage: '8.4',
 );
 

@@ -6,7 +6,11 @@ namespace OpenTelemetry\Tests\Contrib\Instrumentation\Laravel\Integration;
 
 use Exception;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Foundation\Application;
 use Illuminate\Http\Request;
+use Illuminate\Redis\Connections\Connection as RedisConnection;
+use Illuminate\Redis\Events\CommandExecuted;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -15,12 +19,16 @@ use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Common\Time\TestClock;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
 use OpenTelemetry\SemConv\Attributes\ExceptionAttributes;
+use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 
 /** @psalm-suppress UnusedClass */
 class LaravelInstrumentationTest extends TestCase
 {
+    #[\Override]
     protected function getEnvironmentSetUp($app)
     {
         // Setup default database to use sqlite :memory:
@@ -42,8 +50,11 @@ class LaravelInstrumentationTest extends TestCase
         $this->assertCount(1, $this->storage);
         $span = $this->storage[0];
         $this->assertSame('GET /', $span->getName());
+        $this->assertSame('GET', $span->getAttributes()->get(HttpAttributes::HTTP_REQUEST_METHOD));
+        $this->assertFalse($span->getAttributes()->has(HttpAttributes::HTTP_REQUEST_METHOD_ORIGINAL));
 
         $response = Http::fake()->get('https://opentelemetry.io');
+        /** @psalm-suppress PossiblyUndefinedMethod */
         $this->assertEquals(200, $response->status());
         $span = $this->storage[1];
         $this->assertSame('GET', $span->getName());
@@ -168,34 +179,87 @@ class LaravelInstrumentationTest extends TestCase
         $this->assertFalse($span->getAttributes()->has(UrlAttributes::URL_QUERY));
     }
 
-    public function test_malformed_method_override_header_does_not_break_instrumentation(): void
+    public function test_invalid_method_override_is_still_rejected(): void
     {
         $this->router()->post('/', fn () => response('ok'));
 
-        // Triggers Symfony's SuspiciousOperationException in getMethod(); see Kernel::httpMethod().
         $response = $this->call('POST', '/', server: ['HTTP_X_HTTP_METHOD_OVERRIDE' => '__construct']);
 
-        $this->assertSame(200, $response->status());
+        $this->assertSame($this->rejectedStatus(), $response->status());
         $this->assertCount(1, $this->storage);
         $span = $this->storage[0];
-        $this->assertSame('POST /', $span->getName());
+        $this->assertSame('HTTP', $span->getName());
+        $this->assertSame('_OTHER', $span->getAttributes()->get(HttpAttributes::HTTP_REQUEST_METHOD));
+        $this->assertSame('POST', $span->getAttributes()->get(HttpAttributes::HTTP_REQUEST_METHOD_ORIGINAL));
     }
 
-    public function test_malformed_host_header_does_not_break_instrumentation(): void
+    public function test_malformed_host_is_still_rejected(): void
     {
-        $this->router()->get('/', fn () => response('ok'));
+        // The route reads the host, as not every Laravel version does so for each request.
+        $this->router()->get('/', fn (Request $request) => response($request->getHost()));
 
         // `Request::create()`'s URI parsing always overwrites HTTP_HOST, so the
         // header has to be forced onto the request after construction.
         $request = Request::create('/');
         $request->headers->set('HOST', 'evil host!.example.com');
 
+        /** @psalm-suppress PossiblyNullReference */
         $response = $this->app->make(HttpKernel::class)->handle($request);
 
-        $this->assertSame(200, $response->getStatusCode());
+        $this->assertSame($this->rejectedStatus(), $response->getStatusCode());
         $this->assertCount(1, $this->storage);
         $span = $this->storage[0];
-        $this->assertSame('', $span->getAttributes()->get(ServerAttributes::SERVER_ADDRESS));
+        $this->assertFalse($span->getAttributes()->has(ServerAttributes::SERVER_ADDRESS));
+        $this->assertFalse($span->getAttributes()->has(UrlAttributes::URL_FULL));
+    }
+
+    public function test_host_rejected_before_the_kernel_is_not_reported(): void
+    {
+        $this->router()->get('/', fn () => response('ok'));
+
+        $request = Request::create('/');
+        $request->headers->set('HOST', 'evil host!.example.com');
+
+        // The application reads the host first and ignores the failure, so later reads return an empty host.
+        try {
+            $request->getHost();
+            $this->fail('The request accepted a malformed host.');
+        } catch (SuspiciousOperationException) {
+        }
+
+        /** @psalm-suppress PossiblyNullReference */
+        $this->app->make(HttpKernel::class)->handle($request);
+
+        $this->assertCount(1, $this->storage);
+        $span = $this->storage[0];
+        $this->assertFalse($span->getAttributes()->has(ServerAttributes::SERVER_ADDRESS));
+        $this->assertFalse($span->getAttributes()->has(UrlAttributes::URL_FULL));
+    }
+
+    public function test_untrusted_host_is_still_rejected(): void
+    {
+        $this->router()->get('/', fn (Request $request) => response($request->getHost()));
+        // Trusted hosts are static, so on a long-lived worker they are already set when the hook runs.
+        Request::setTrustedHosts(['^app\.example\.com$']);
+
+        try {
+            /** @psalm-suppress PossiblyNullReference */
+            $response = $this->app->make(HttpKernel::class)->handle(Request::create('http://evil.example.com/'));
+        } finally {
+            Request::setTrustedHosts([]);
+        }
+
+        $this->assertSame($this->rejectedStatus(), $response->getStatusCode());
+        $this->assertCount(1, $this->storage);
+        $this->assertFalse($this->storage[0]->getAttributes()->has(ServerAttributes::SERVER_ADDRESS));
+    }
+
+    /**
+     * Laravel 10 answers a request that fails Symfony's validation with 404, and later versions with 400.
+     */
+    private function rejectedStatus(): int
+    {
+        return version_compare(Application::VERSION, '11.0.0', '<') ? 404 : 400;
     }
 
     public function test_unknown_sql_operation_span_name(): void
@@ -234,6 +298,58 @@ class LaravelInstrumentationTest extends TestCase
         $this->assertSame('sql SELECT', $span->getName());
         $this->assertSame($now, $span->getEndEpochNanos());
         $this->assertLessThanOrEqual($now, $span->getStartEpochNanos());
+    }
+
+    /**
+     * A timestamp that a float cannot hold: cast to one, it comes back 56ns later.
+     */
+    private const NOW = 1796000000000000200;
+
+    /** @psalm-suppress PossiblyUnusedParam Psalm does not follow the data provider on Laravel 10. */
+    #[DataProvider('eventTimes')]
+    public function test_sql_span_does_not_start_after_it_ends(?float $time, int $expectedStart): void
+    {
+        Clock::setDefault(new TestClock(self::NOW));
+
+        try {
+            event(new QueryExecuted('select 1', [], $time, DB::connection()));
+        } finally {
+            Clock::reset();
+        }
+
+        $span = $this->storage[0];
+        $this->assertSame('sql SELECT', $span->getName());
+        $this->assertSame(self::NOW, $span->getEndEpochNanos());
+        $this->assertSame($expectedStart, $span->getStartEpochNanos());
+    }
+
+    /** @psalm-suppress PossiblyUnusedParam Psalm does not follow the data provider on Laravel 10. */
+    #[DataProvider('eventTimes')]
+    public function test_redis_span_does_not_start_after_it_ends(?float $time, int $expectedStart): void
+    {
+        Clock::setDefault(new TestClock(self::NOW));
+
+        try {
+            event(new CommandExecuted('get', ['key'], $time, $this->createStub(RedisConnection::class)));
+        } finally {
+            Clock::reset();
+        }
+
+        $span = $this->storage[0];
+        $this->assertSame('GET', $span->getName());
+        $this->assertSame(self::NOW, $span->getEndEpochNanos());
+        $this->assertSame($expectedStart, $span->getStartEpochNanos());
+    }
+
+    /**
+     * @return iterable<string, array{?float, int}>
+     * @psalm-suppress PossiblyUnusedMethod
+     */
+    public static function eventTimes(): iterable
+    {
+        yield 'no time, which Laravel documents as possible' => [null, self::NOW];
+        yield 'a time Laravel rounded to zero' => [0.0, self::NOW];
+        yield 'a time in milliseconds' => [1.5, self::NOW - 1_500_000];
     }
 
     private function router(): Router

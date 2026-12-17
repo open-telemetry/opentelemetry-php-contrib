@@ -17,7 +17,7 @@
         "phan/phan": "^6.0.7",
         "phpstan/phpstan": "^2.2",
         "phpunit/phpunit": "^9",
-        "vimeo/psalm": "^6.16"
+        "vimeo/psalm": "^6.16 || ^7.0"
     },
     "config": {
         "sort-packages": true,

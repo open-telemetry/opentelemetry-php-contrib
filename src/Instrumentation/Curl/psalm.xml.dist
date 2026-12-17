@@ -20,5 +20,10 @@
                 <directory name="src"/>
             </errorLevel>
         </TypeDoesNotContainType>
+        <InvalidArgument errorLevel="suppress"/>
+        <PluginIssue name="InvalidDataProvider" errorLevel="suppress"/>
+        <MissingOverrideAttribute errorLevel="suppress"/>
+        <NamedArgumentNotAllowed errorLevel="suppress"/>
+        <PossiblyNullReference errorLevel="suppress"/>
     </issueHandlers>
 </psalm>

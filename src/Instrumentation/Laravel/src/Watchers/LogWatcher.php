@@ -52,6 +52,8 @@ class LogWatcher extends Watcher
      */
     public function recordLog(MessageLogged $log): void
     {
+        // Since Laravel 11, phan reads the 'log' binding as a class name.
+        /** @phan-suppress-next-line PhanUndeclaredClassMethod */
         $underlyingLogger = $this->app->get('log')?->getLogger();
 
         /**

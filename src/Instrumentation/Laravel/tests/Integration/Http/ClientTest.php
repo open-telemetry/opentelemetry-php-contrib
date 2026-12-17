@@ -26,6 +26,7 @@ class ClientTest extends TestCase
 
         $response = Http::get('missing.opentelemetry.io');
         $span = $this->storage[0];
+        /** @psalm-suppress PossiblyUndefinedMethod */
         self::assertEquals(404, $response->status());
         self::assertEquals('GET', $span->getName());
         self::assertEquals('missing.opentelemetry.io', $span->getAttributes()->get(UrlAttributes::URL_PATH));
@@ -33,6 +34,7 @@ class ClientTest extends TestCase
 
         $response = Http::post('ok.opentelemetry.io/foo?param=bar');
         $span = $this->storage[1];
+        /** @psalm-suppress PossiblyUndefinedMethod */
         self::assertEquals(201, $response->status());
         self::assertEquals('POST', $span->getName());
         self::assertEquals('ok.opentelemetry.io/foo', $span->getAttributes()->get(UrlAttributes::URL_PATH));
@@ -40,6 +42,7 @@ class ClientTest extends TestCase
 
         $response = Http::get('redirect.opentelemetry.io');
         $span = $this->storage[2];
+        /** @psalm-suppress PossiblyUndefinedMethod */
         self::assertEquals(302, $response->status());
         self::assertEquals('GET', $span->getName());
         self::assertEquals('redirect.opentelemetry.io', $span->getAttributes()->get(UrlAttributes::URL_PATH));

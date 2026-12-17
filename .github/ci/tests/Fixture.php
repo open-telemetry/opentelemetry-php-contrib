@@ -11,7 +11,7 @@ use OpenTelemetry\Contrib\Ci\Project;
  * A fake repository in a temp directory, removed after each test.
  * A project is a .gitsplit.yml prefix with a composer.json, and
  * phpunit.xml.dist is what makes it tested. Each project's README has
- * its badge, and the root README has an empty project list.
+ * its badges, and the root README has an empty project list.
  */
 trait Fixture
 {
@@ -39,7 +39,8 @@ trait Fixture
     private function addProject(string $name, string $composerJson = '{}', bool $tested = true): void
     {
         $this->write("src/$name/composer.json", $composerJson);
-        $this->write("src/$name/README.md", Badges::badge(Project::fromComposerJson($name, $composerJson, $tested)) . "\n");
+        $project = Project::fromComposerJson($name, $composerJson, $tested);
+        $this->write("src/$name/README.md", Badges::badge($project) . "\n" . ($tested ? Badges::coverage($project) . "\n" : ''));
         if ($tested) {
             $this->write("src/$name/phpunit.xml.dist", '');
         }

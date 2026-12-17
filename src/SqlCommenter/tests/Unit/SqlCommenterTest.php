@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Tests\SqlCommenter\tests\Unit;
 
+use OpenTelemetry\API\Instrumentation\Configurator;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\Context\Propagation\ArrayAccessGetterSetter;
@@ -88,5 +89,46 @@ class SqlCommenterTest extends TestCase
         $_SERVER['OTEL_PHP_SQLCOMMENTER_ATTRIBUTE'] = false;
         $result = $this->commenter->isAttributeEnabled();
         $this->assertFalse($result);
+    }
+
+    public function testInjectWithNullPropagatorUsesGlobal()
+    {
+        $commenter = new SqlCommenter(null);
+        $_SERVER['OTEL_PHP_SQLCOMMENTER_PREPEND'] = false;
+        $scope = Configurator::create()
+            ->withPropagator(new SqlCommenterTestPropagator())
+            ->activate();
+
+        try {
+            $result = $commenter->inject('SELECT 1');
+        } finally {
+            $scope->detach();
+        }
+
+        $this->assertSame("SELECT 1/*key1='value1',key2='value2',key3='value3'*/", $result);
+    }
+
+    public function testInjectWithNullPropagatorAndNoGlobalAddsNoComment()
+    {
+        $commenter = new SqlCommenter(null);
+        $_SERVER['OTEL_PHP_SQLCOMMENTER_PREPEND'] = false;
+        $scope = Configurator::createNoop()->activate();
+
+        try {
+            $result = $commenter->inject('SELECT 1');
+        } finally {
+            $scope->detach();
+        }
+
+        $this->assertSame('SELECT 1', $result);
+    }
+
+    public function testInjectAppendWithoutSemicolon()
+    {
+        $commenter = new SqlCommenter(new SqlCommenterTestPropagator());
+        $_SERVER['OTEL_PHP_SQLCOMMENTER_PREPEND'] = false;
+        $query = 'SELECT 1';
+        $result = $commenter->inject($query);
+        $this->assertEquals("SELECT 1/*key1='value1',key2='value2',key3='value3'*/", $result);
     }
 }

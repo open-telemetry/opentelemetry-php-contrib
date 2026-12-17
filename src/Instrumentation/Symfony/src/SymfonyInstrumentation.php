@@ -52,7 +52,11 @@ final class SymfonyInstrumentation
             ) use ($instrumentation): array {
                 $request = ($params[0] instanceof Request) ? $params[0] : null;
                 $type = $params[1] ?? HttpKernelInterface::MAIN_REQUEST;
-                $method = $request?->getMethod() ?? 'unknown';
+                // Read from a copy: see probe().
+                $probe = $request ? self::probe($request) : null;
+                $method = $probe ? self::method($probe) : null;
+                // A method the request rejects is named as the HTTP conventions name an unknown one, to keep it low cardinality.
+                $spanMethod = $request ? ($method ?? 'HTTP') : 'unknown';
                 $controller = $request?->attributes?->get('_controller');
 
                 if (!is_callable($controller, true, $controllerName)) {
@@ -60,8 +64,8 @@ final class SymfonyInstrumentation
                 }
 
                 $name = ($type === HttpKernelInterface::SUB_REQUEST)
-                    ? sprintf('%s %s', $method, $controllerName)
-                    : $method;
+                    ? sprintf('%s %s', $spanMethod, $controllerName)
+                    : $spanMethod;
                 /** @psalm-suppress ArgumentTypeCoercion */
                 $builder = $instrumentation
                     ->tracer()
@@ -74,16 +78,24 @@ final class SymfonyInstrumentation
                 $parent = Context::getCurrent();
                 if ($request) {
                     $parent = Globals::propagator()->extract($request, RequestPropagationGetter::instance());
+                    // Psalm does not see that $probe is set whenever $request is.
+                    /** @psalm-suppress PossiblyNullReference */
+                    // An empty host is one that was rejected before the copy was made: getHost() throws once only.
+                    $host = self::read(static fn () => $probe->getHost()) ?: null;
+                    /** @psalm-suppress PossiblyNullReference */
                     $span = $builder
                         ->setParent($parent)
-                        ->setAttribute(UrlAttributes::URL_FULL, $request->getUri())
-                        ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $request->getMethod())
+                        // getUri() embeds the host, so there is no URL to report for a host Symfony rejects.
+                        ->setAttribute(UrlAttributes::URL_FULL, $host === null ? null : self::read(static fn () => $probe->getUri()))
+                        ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $method ?? HttpAttributes::HTTP_REQUEST_METHOD_VALUE_OTHER)
+                        // The method of the request line, which the override does not change.
+                        ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD_ORIGINAL, $method === null ? $probe->getRealMethod() : null)
                         ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, $request->headers->get('Content-Length'))
-                        ->setAttribute(UrlAttributes::URL_SCHEME, $request->getScheme())
-                        ->setAttribute(UrlAttributes::URL_PATH, $request->getPathInfo())
+                        ->setAttribute(UrlAttributes::URL_SCHEME, self::read(static fn () => $probe->getScheme()))
+                        ->setAttribute(UrlAttributes::URL_PATH, self::read(static fn () => $probe->getPathInfo()))
                         ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $request->headers->get('User-Agent'))
-                        ->setAttribute(ServerAttributes::SERVER_ADDRESS, $request->getHost())
-                        ->setAttribute(ServerAttributes::SERVER_PORT, $request->getPort())
+                        ->setAttribute(ServerAttributes::SERVER_ADDRESS, $host)
+                        ->setAttribute(ServerAttributes::SERVER_PORT, self::read(static fn () => $probe->getPort()))
                         ->startSpan();
                     $request->attributes->set(SpanInterface::class, $span);
                 } else {
@@ -155,9 +167,10 @@ final class SymfonyInstrumentation
                     $routeName = $request->attributes->get('_route', '');
 
                     if ('' !== $routeName) {
+                        // handle() has returned, so Symfony has made its checks and the request can be read directly.
                         /** @psalm-suppress ArgumentTypeCoercion */
                         $span
-                            ->updateName(sprintf('%s %s', $request->getMethod(), $routeName))
+                            ->updateName(sprintf('%s %s', self::method($request) ?? 'HTTP', $routeName))
                             ->setAttribute(HttpAttributes::HTTP_ROUTE, $routeName);
                     }
                 }
@@ -216,5 +229,45 @@ final class SymfonyInstrumentation
                 return $params;
             },
         );
+    }
+
+    /**
+     * Returns a copy of the request to read span attributes from.
+     *
+     * Request validates the host, the method override and the forwarded headers once: the first
+     * call to a getter such as getHost() throws for a bad value, and later calls return a fallback.
+     * Symfony relies on that first exception reaching the kernel to reject the request. An exception
+     * thrown in a hook is discarded, so reading the request itself here would use up the check and
+     * let the request through. Reading a copy leaves the request's own check for Symfony.
+     */
+    private static function probe(Request $request): Request
+    {
+        return clone $request;
+    }
+
+    /**
+     * Returns the value, or null when the request fails the validation the getter triggers.
+     *
+     * @template T
+     * @param callable(): T $getter
+     * @return T|null
+     */
+    private static function read(callable $getter): mixed
+    {
+        try {
+            return $getter();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Returns the method, or null when the request rejects it, as it does an invalid method override.
+     *
+     * In the pre hook, pass the copy from probe().
+     */
+    private static function method(Request $request): ?string
+    {
+        return self::read(static fn () => $request->getMethod());
     }
 }

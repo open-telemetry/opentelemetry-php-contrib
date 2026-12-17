@@ -14,6 +14,7 @@ use OpenTelemetry\Tests\Contrib\Instrumentation\Laravel\Integration\TestCase;
  */
 class ModelTest extends TestCase
 {
+    #[\Override]
     protected function getEnvironmentSetUp($app): void
     {
         // Setup default database to use sqlite :memory:
@@ -25,6 +26,7 @@ class ModelTest extends TestCase
         ]);
     }
 
+    #[\Override]
     public function setUp(): void
     {
         parent::setUp();
@@ -58,6 +60,7 @@ class ModelTest extends TestCase
 
     public function test_create(): void
     {
+        /** @psalm-suppress UndefinedMagicMethod */
         TestModel::create(['id' => 1, 'name' => 'test']);
 
         $spans = $this->filterOnlyEloquentSpans();
@@ -73,6 +76,7 @@ class ModelTest extends TestCase
 
     public function test_find(): void
     {
+        /** @psalm-suppress UndefinedMagicMethod */
         TestModel::find(1);
 
         // spans contains 2 eloquent spans for 'find' and 'get', because it method internally calls 'getModels' method.
@@ -145,6 +149,7 @@ class ModelTest extends TestCase
 
     public function test_get_models(): void
     {
+        /** @psalm-suppress UndefinedMagicMethod */
         TestModel::get();
 
         $spans = $this->filterOnlyEloquentSpans();
