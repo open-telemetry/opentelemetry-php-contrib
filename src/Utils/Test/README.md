@@ -4,8 +4,10 @@
 [![Mirror](https://img.shields.io/badge/mirror-opentelemetry--php--contrib-blue)](https://github.com/opentelemetry-php/contrib-test-utils)
 [![Latest Version](http://poser.pugx.org/open-telemetry/test-utils/v/unstable)](https://packagist.org/packages/open-telemetry/test-utils/)
 [![Stable](http://poser.pugx.org/open-telemetry/test-utils/v/stable)](https://packagist.org/packages/open-telemetry/test-utils/)
+<!-- package-badges:start -->
 [![CI](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-utils-test.yml/badge.svg?branch=main)](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-utils-test.yml?query=branch%3Amain)
 [![Coverage](https://codecov.io/gh/open-telemetry/opentelemetry-php-contrib/branch/main/graph/badge.svg?flag=Utils%2FTest)](https://app.codecov.io/gh/open-telemetry/opentelemetry-php-contrib?flags%5B0%5D=Utils%2FTest)
+<!-- package-badges:end -->
 
 This is a read-only subtree split of https://github.com/open-telemetry/opentelemetry-php-contrib.
 

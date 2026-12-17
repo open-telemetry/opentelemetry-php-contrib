@@ -1,7 +1,9 @@
 # OpenTracing shim for OpenTelemetry
 
+<!-- package-badges:start -->
 [![CI](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-shims-opentracing.yml/badge.svg?branch=main)](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-shims-opentracing.yml?query=branch%3Amain)
 [![Coverage](https://codecov.io/gh/open-telemetry/opentelemetry-php-contrib/branch/main/graph/badge.svg?flag=Shims%2FOpenTracing)](https://app.codecov.io/gh/open-telemetry/opentelemetry-php-contrib?flags%5B0%5D=Shims%2FOpenTracing)
+<!-- package-badges:end -->
 
 This package is intended to help OpenTracing users migrate to OpenTelemetry. The OpenTelemetry documentation provides guidance
 on how to migrate to OpenTelemetry: https://opentelemetry.io/docs/migration/opentracing/
