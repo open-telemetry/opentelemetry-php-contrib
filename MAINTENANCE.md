@@ -13,21 +13,27 @@ A maintainer may propose deprecating a package when one of these is true:
   that the library ships itself.
 - It has no component owner in [.github/component_owners.yml](.github/component_owners.yml), and for 30 days its CI
   has failed or it has not supported a new PHP or SDK release, with nobody working on a fix.
+- Another reason, which the proposal explains. The maintainers decide on it as on any other.
 
 Low download numbers are not a reason on their own, as a new package starts with few. They can support a proposal
 made for one of the reasons above. Wide use does not exempt a package that meets one of them.
 
 ## Propose a deprecation
 
-This repository has issues turned off, so open the issue in
-[opentelemetry-php](https://github.com/open-telemetry/opentelemetry-php/issues). Title it
-`[opentelemetry-php-contrib] Deprecate <package name>`, and add the `deprecation` label. In it, give:
+This repository has issues turned off, so open the issue in opentelemetry-php, with the
+[deprecation form](https://github.com/open-telemetry/opentelemetry-php/issues/new?template=deprecation.yml). It titles
+the issue `[opentelemetry-php-contrib] Deprecate`, for you to add the package name, and adds the `deprecation` label.
+It asks for:
 
-- the reason, from the list above
+- the reason, from the list above, with links that support it
 - what users should use instead, or that there is no replacement
 - the earliest removal date, at least three months after the deprecation is released
 
 Raise it at the next SIG meeting. The issue stays open for comment for at least 14 days, then the maintainers decide.
+
+Nobody has to watch the dates. A workflow in opentelemetry-php comments on the issue when the 14 days are over, and
+again on the earliest removal date. If the deprecation is released later than planned, edit the date in the issue,
+and the reminder moves with it.
 
 If the package has no owner, it can be saved. Someone volunteers to own it, adds themselves to
 `.github/component_owners.yml` and fixes the problem. The maintainers then close the proposal.
