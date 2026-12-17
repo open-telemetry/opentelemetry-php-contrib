@@ -127,6 +127,8 @@ for how CI tests them, and how to run the same checks locally.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md)
 
+[MAINTENANCE.md](MAINTENANCE.md) says when a package is deprecated and removed, and how.
+
 ### Emeritus
 
 - [Ago Allikmaa](https://github.com/agoallikmaa), Approver
