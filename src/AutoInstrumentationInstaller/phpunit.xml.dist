@@ -24,7 +24,7 @@
 
     <coverage processUncoveredFiles="true" disableCodeCoverageIgnore="false">
         <include>
-            <directory>.</directory>
+            <file>installer_internals.php</file>
         </include>
     </coverage>
 

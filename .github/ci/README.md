@@ -55,8 +55,16 @@ not run every project it touches. The weekly run catches those.
 
 Each project's README has a CI badge for its workflow on `main`. It
 links to this repository's runs, since the split repositories publish
-the same README. The root README lists every project with its badge,
-generated between two marker comments by `matrix.php --generate`.
+the same README.
+
+A project with a `phpunit.xml.dist` also has a coverage badge. Its
+coverage cell uploads to Codecov with the project's path as the flag,
+such as `Instrumentation/PDO`, so the badge shows that project's
+coverage alone. Codecov carries each flag forward, so the badge keeps
+the last upload from a run that tested the project.
+
+The root README lists every project with its badges, generated between
+two marker comments by `matrix.php --generate`.
 
 In the Actions tab, the sidebar lists each project's workflow by path.
 "Run workflow" on one reruns that project alone, on any branch.
@@ -91,8 +99,8 @@ In the Actions tab, the sidebar lists each project's workflow by path.
   differs from what `--generate` writes
 - two projects would get the same workflow, such as `Foo/Bar` and
   `Foo-Bar`
-- a project's `README.md` has no CI badge. The error prints the line
-  to add.
+- a project's `README.md` has no CI badge, or no coverage badge when
+  it has a `phpunit.xml.dist`. The error prints the line to add.
 - the root `README.md` has no marker comments for the project list, or
   the list differs from what `--generate` writes
 
@@ -113,8 +121,8 @@ allows.
 5. If it needs more than the defaults, add `extra.ci` (below).
 6. Run `make ci-generate`. It writes the project's workflow and adds
    the project to the root README's list. Commit both.
-7. Add its CI badge to its `README.md`, under the title.
-   `make ci-check` prints the line if it's missing.
+7. Add its CI and coverage badges to its `README.md`, under the title.
+   `make ci-check` prints the lines if they're missing.
 
 Removing a project, or setting `extra.ci.skip`, also needs
 `make ci-generate`, which deletes the workflow and the root README's

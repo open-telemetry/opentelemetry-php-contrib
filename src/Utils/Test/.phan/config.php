@@ -295,7 +295,8 @@ return [
     // directories/files, unanalyzable files, or files that
     // can't be removed for whatever reason.
     // (e.g. `'@Test\.php$@'`, or `'@vendor/.*/(tests|Tests?)/@'`)
-    'exclude_file_regex' => '@^vendor/.*/(tests?|Tests?)/@',
+    // PHPUnit's own sources have an Event/Events/Test directory, which the extension's subscribers need.
+    'exclude_file_regex' => '@^vendor/(?!phpunit/phpunit/src/).*/(tests?|Tests?)/@',
 
     // A list of files that will be excluded from parsing and analysis
     // and will not be read at all.

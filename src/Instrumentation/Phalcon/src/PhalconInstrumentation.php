@@ -390,15 +390,15 @@ final class PhalconInstrumentation
             try {
                 $request = $di->getShared('request');
                 if ($request instanceof RequestInterface) {
-                    $method = (string) $request->getMethod();
+                    $method = $request->getMethod();
 
                     return [
                         $method !== '' ? $method : 'GET',
-                        (string) $request->getURI(true),
-                        (string) $request->getScheme(),
-                        (string) $request->getHttpHost(),
-                        (int) $request->getPort(),
-                        (string) $request->getUserAgent(),
+                        $request->getURI(true),
+                        $request->getScheme(),
+                        $request->getHttpHost(),
+                        $request->getPort(),
+                        $request->getUserAgent(),
                     ];
                 }
             } catch (Throwable) {
@@ -407,6 +407,7 @@ final class PhalconInstrumentation
         }
 
         $method = $_SERVER['REQUEST_METHOD'] ?? null;
+        /** @psalm-suppress RedundantCondition REQUEST_METHOD can be empty at runtime */
         $method = is_string($method) && $method !== '' ? $method : 'GET';
         $requestUri = $_SERVER['REQUEST_URI'] ?? null;
         $requestUri = is_string($requestUri) ? $requestUri : '/';
@@ -550,6 +551,7 @@ final class PhalconInstrumentation
             if ($isHttp) {
                 $routeLabel = $di !== null ? self::matchedRouteLabel($di) : null;
                 $method = $_SERVER['REQUEST_METHOD'] ?? null;
+                /** @psalm-suppress RedundantCondition REQUEST_METHOD can be empty at runtime */
                 $method = is_string($method) && $method !== '' ? $method : 'GET';
 
                 if ($routeLabel !== null) {
@@ -753,7 +755,7 @@ final class PhalconInstrumentation
             }
 
             $header = strtolower(str_replace('_', '-', substr($key, 5)));
-            $carrier[$header] = (string) $value;
+            $carrier[$header] = $value;
         }
 
         return $carrier;

@@ -5,6 +5,7 @@
 [![Latest Version](http://poser.pugx.org/open-telemetry/test-utils/v/unstable)](https://packagist.org/packages/open-telemetry/test-utils/)
 [![Stable](http://poser.pugx.org/open-telemetry/test-utils/v/stable)](https://packagist.org/packages/open-telemetry/test-utils/)
 [![CI](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-utils-test.yml/badge.svg?branch=main)](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-utils-test.yml?query=branch%3Amain)
+[![Coverage](https://codecov.io/gh/open-telemetry/opentelemetry-php-contrib/branch/main/graph/badge.svg?flag=Utils%2FTest)](https://app.codecov.io/gh/open-telemetry/opentelemetry-php-contrib?flags%5B0%5D=Utils%2FTest)
 
 This is a read-only subtree split of https://github.com/open-telemetry/opentelemetry-php-contrib.
 
@@ -26,11 +27,78 @@ Key features:
 - Detailed error messages for failed assertions
 - Two interfaces: array-based and fluent
 
+### In-memory SDK
+
+To test what the SDK exports, load it with in-memory exporters before the tests run. Spans, metrics and
+logs are then exported at once, and tests read them from
+`OpenTelemetry\SDK\Common\Export\InMemoryStorageManager`. Instrumentations registered through SPI are loaded
+by the SDK autoloader as they are in an application.
+
+With PHPUnit 10 or higher, register the extension in `phpunit.xml.dist`:
+
+```xml
+<extensions>
+  <bootstrap class="OpenTelemetry\TestUtils\PHPUnit\Extension"/>
+</extensions>
+```
+
+The extension also empties the in-memory storage after each test, so one test never sees what another
+exported.
+
+The SDK is loaded with these environment variables. Set any other `OTEL_*` variable in the `<php>` section
+of `phpunit.xml.dist`.
+
+| Variable | Value |
+|---|---|
+| `OTEL_TRACES_EXPORTER` | `memory` |
+| `OTEL_METRICS_EXPORTER` | `memory` |
+| `OTEL_LOGS_EXPORTER` | `memory` |
+| `OTEL_PHP_TRACES_PROCESSOR` | `simple` |
+| `OTEL_PHP_LOGS_PROCESSOR` | `simple` |
+| `OTEL_PHP_AUTOLOAD_ENABLED` | `true` |
+
+The extension takes these parameters:
+
+| Parameter | Effect |
+|---|---|
+| one of the variables above | The value to use in place of the default |
+| `resetStorage` | `false` keeps what was exported from one test to the next. Defaults to `true` |
+
+```xml
+<extensions>
+  <bootstrap class="OpenTelemetry\TestUtils\PHPUnit\Extension">
+    <parameter name="OTEL_PHP_TRACES_PROCESSOR" value="batch"/>
+    <parameter name="resetStorage" value="false"/>
+  </bootstrap>
+</extensions>
+```
+
+With PHPUnit 9, or when you can't use the extension, set the bootstrap file instead. It loads the SDK the
+same way, always with the values above, but doesn't empty the storage, and takes no parameters:
+
+```xml
+<phpunit bootstrap="vendor/open-telemetry/test-utils/bootstrap-phpunit.php">
+```
+
+PHPUnit 10 calls data providers before it loads extensions. PHPUnit 11 and higher load extensions first.
+If a data provider uses the SDK and you run PHPUnit 10, set the bootstrap file as well as the extension.
+
+The SDK is loaded once, by whichever comes first. With both set, that is the bootstrap file, with the values
+above, and the extension then only empties the storage. Its variable parameters cannot take effect any more,
+so the extension fails with a message when one of them asks for a different value.
+
+### TestState
+
+The `TestState` trait gives a test class the `$spanStorage`, `$metricsStorage` and `$logStorage`
+properties, and `setEnvironmentVariable()`, which sets an environment variable for one test and restores
+it afterwards. It also empties the storage after each test, for test suites that use the bootstrap file.
+
 ## Requirements
 
-* PHP 7.4 or higher
+* PHP 8.1 or higher
 * OpenTelemetry SDK and API (for testing)
-* PHPUnit 9.5 or higher
+* PHPUnit 9.5 or higher. The PHPUnit extension and `TestState` need PHPUnit 10 or higher. This package's own
+  tests run on PHPUnit 10 and 11, so the trait and the bootstrap file are no longer tested on PHPUnit 9
 
 ## Usage
 
