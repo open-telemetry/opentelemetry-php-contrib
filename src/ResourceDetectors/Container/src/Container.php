@@ -67,7 +67,7 @@ final class Container implements ResourceDetectorInterface
             $section = end($parts);
             $colon = strrpos($section, ':');
             if ($colon !== false) {
-                return substr($section, $colon);
+                return substr($section, $colon + 1);
             }
             $matches = [];
             if (preg_match(self::V1_CONTAINER_ID_REGEX, $section, $matches) === 1) {
