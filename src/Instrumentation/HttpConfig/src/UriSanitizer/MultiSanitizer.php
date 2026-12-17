@@ -7,17 +7,19 @@ namespace OpenTelemetry\Contrib\Instrumentation\HttpConfig\UriSanitizer;
 use function array_key_first;
 use function count;
 use OpenTelemetry\Contrib\Instrumentation\HttpConfig\UriSanitizer;
+use OpenTelemetry\Contrib\Instrumentation\HttpConfig\UrlSanitization;
+use OpenTelemetry\Contrib\Instrumentation\HttpConfig\UrlSanitizationAware;
 use Override;
 use Psr\Http\Message\UriInterface;
 
-final class MultiSanitizer implements UriSanitizer
+final class MultiSanitizer implements UrlSanitizationAware
 {
 
     /**
-     * @param iterable<UriSanitizer> $sanitizers
+     * @param array<UriSanitizer> $sanitizers
      */
     private function __construct(
-        private readonly iterable $sanitizers,
+        private readonly array $sanitizers,
     ) {
     }
 
@@ -31,6 +33,21 @@ final class MultiSanitizer implements UriSanitizer
             1 => $sanitizers[array_key_first($sanitizers)],
             default => new self($sanitizers),
         };
+    }
+
+    #[Override]
+    public function withUrlSanitization(UrlSanitization $urlSanitization): UriSanitizer
+    {
+        $changed = false;
+        $sanitizers = [];
+        foreach ($this->sanitizers as $sanitizer) {
+            $sanitizers[] = $updated = $sanitizer instanceof UrlSanitizationAware
+                ? $sanitizer->withUrlSanitization($urlSanitization)
+                : $sanitizer;
+            $changed = $changed || $updated !== $sanitizer;
+        }
+
+        return $changed ? new self($sanitizers) : $this;
     }
 
     #[Override]

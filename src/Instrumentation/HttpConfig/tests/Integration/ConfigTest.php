@@ -32,6 +32,19 @@ final class ConfigTest extends TestCase
         yield 'config' => [Configuration::parseFile(__DIR__ . '/fixtures/sdk-config-redact-query-string-values.yaml')->getInstrumentationConfig()];
     }
 
+    public function testGeneralSanitizationReplacesTheDefaultSensitiveQueryParameters(): void
+    {
+        $properties = Configuration::parseFile(__DIR__ . '/fixtures/sdk-config-general-sanitization.yaml')->getInstrumentationConfig();
+
+        $httpConfig = HttpConfig::fromConfigProperties($properties);
+
+        // `sig` is in the default list, which the general configuration replaces.
+        $this->assertEquals(
+            Http::new('https://example.com?sig=abc&token=REDACTED&passwd=REDACTED'),
+            $httpConfig->sanitizer->sanitize(Http::new('https://example.com?sig=abc&token=1234&passwd=abc')),
+        );
+    }
+
     #[DataProvider('configPropertiesProviderKnownHttpMethods')]
     public function testKnownHttpMethods(ConfigProperties $properties): void
     {
