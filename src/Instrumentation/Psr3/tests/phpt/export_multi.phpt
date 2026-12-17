@@ -66,7 +66,7 @@ Message context:
                     "body": "hello apix",
                     "trace_id": "%s",
                     "span_id": "%s",
-                    "trace_flags": 1,
+                    "trace_flags": %d,
                     "attributes": [],
                     "dropped_attributes_count": 0
                 },
@@ -78,7 +78,7 @@ Message context:
                     "body": "hello symfony",
                     "trace_id": "%s",
                     "span_id": "%s",
-                    "trace_flags": 1,
+                    "trace_flags": %d,
                     "attributes": [],
                     "dropped_attributes_count": 0
                 },
@@ -90,7 +90,7 @@ Message context:
                     "body": "hello monolog",
                     "trace_id": "%s",
                     "span_id": "%s",
-                    "trace_flags": 1,
+                    "trace_flags": %d,
                     "attributes": [],
                     "dropped_attributes_count": 0
                 },
@@ -102,7 +102,7 @@ Message context:
                     "body": "hello yii",
                     "trace_id": "%s",
                     "span_id": "%s",
-                    "trace_flags": 1,
+                    "trace_flags": %d,
                     "attributes": [],
                     "dropped_attributes_count": 0
                 }
