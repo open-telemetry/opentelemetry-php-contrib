@@ -111,6 +111,8 @@ The conventions ask that query text is only collected when sensitive values are 
   script first: `ACL`, `AUTH`, `CONFIG`, `ECHO`, `EVAL`, `EVAL_RO`, `HELLO`, `MIGRATE` and `PING`.
 - **Query text is limited in size.** A key is cut at 128 bytes, a command at 16 arguments, and a batch at 16
   commands.
+- **Query text is UTF-8.** A key can be any bytes. One that is not UTF-8 is written as `?`, as is the name of a
+  stored procedure, which is then left out of `db.stored_procedure.name`.
 - **`server.address` is the host, or the path of the socket.** A scheme, a user and a password are removed.
 - **The status of a failed span keeps Redis's error, without the input Redis quotes in it.**
   `ERR unknown command 'x'` is recorded as `ERR unknown command '?'`. The input can contain quotes of its own,

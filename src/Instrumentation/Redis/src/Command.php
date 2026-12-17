@@ -10,9 +10,10 @@ use function count;
 use function in_array;
 use function is_array;
 use function is_scalar;
-use function mb_strcut;
+use function preg_match;
 use function strlen;
 use function strtoupper;
+use function substr;
 use function trim;
 
 /**
@@ -59,7 +60,7 @@ final class Command implements Operation
         $this->name = self::nameOf($name);
 
         $first = $arguments === [] ? null : $arguments[array_key_first($arguments)];
-        $this->storedProcedureName = in_array($this->name, self::RUNS_STORED_PROCEDURE, true) && is_scalar($first)
+        $this->storedProcedureName = in_array($this->name, self::RUNS_STORED_PROCEDURE, true) && is_scalar($first) && self::isUtf8((string) $first)
             ? (string) $first
             : null;
         $this->queryText = $this->render($arguments);
@@ -134,7 +135,7 @@ final class Command implements Operation
             $keep = $position === 0
                 && is_scalar($argument)
                 && !in_array($this->name, self::REDACT_EVERY_ARGUMENT, true);
-            $text .= ' ' . ($keep ? self::truncate((string) $argument) : '?');
+            $text .= ' ' . ($keep ? self::readable((string) $argument) : '?');
             $position++;
         }
 
@@ -168,10 +169,30 @@ final class Command implements Operation
         }
     }
 
-    private static function truncate(string $argument): string
+    /**
+     * An argument as it is written in the query text: cut to a size, between characters, and never
+     * text that is not UTF-8. A key can be any bytes, and an attribute value that is not UTF-8 can
+     * make a receiver refuse the spans it is sent with, so such a key is written as `?`.
+     */
+    private static function readable(string $argument): string
     {
-        return strlen($argument) > self::MAX_ARGUMENT_LENGTH
-            ? mb_strcut($argument, 0, self::MAX_ARGUMENT_LENGTH) . '...'
-            : $argument;
+        if (strlen($argument) <= self::MAX_ARGUMENT_LENGTH) {
+            return self::isUtf8($argument) ? $argument : '?';
+        }
+
+        // A character of UTF-8 is at most four bytes, so the cut is within three bytes of its end.
+        for ($length = self::MAX_ARGUMENT_LENGTH; $length > self::MAX_ARGUMENT_LENGTH - 4; $length--) {
+            $cut = substr($argument, 0, $length);
+            if (self::isUtf8($cut)) {
+                return $cut . '...';
+            }
+        }
+
+        return '?';
+    }
+
+    private static function isUtf8(string $text): bool
+    {
+        return preg_match('//u', $text) === 1;
     }
 }

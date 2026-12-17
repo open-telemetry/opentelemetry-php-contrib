@@ -62,6 +62,36 @@ final class CommandTest extends TestCase
         $this->assertSame('GET ' . str_repeat('k', 128) . '...', $text);
     }
 
+    public function test_a_long_key_is_cut_between_characters(): void
+    {
+        // The 128th byte is the first of the two bytes of "é".
+        $text = (new Command('get', [str_repeat('k', 127) . str_repeat('é', 10)]))->queryText();
+
+        $this->assertSame('GET ' . str_repeat('k', 127) . '...', $text);
+    }
+
+    public function test_a_long_key_that_ends_on_a_character_is_cut_there(): void
+    {
+        $text = (new Command('get', [str_repeat('é', 100)]))->queryText();
+
+        $this->assertSame('GET ' . str_repeat('é', 64) . '...', $text);
+    }
+
+    public function test_a_key_that_is_not_utf8_is_not_shown(): void
+    {
+        $this->assertSame('SET ? ?', (new Command('set', [md5('x', true), 'value']))->queryText());
+        $this->assertSame('GET ?', (new Command('get', [str_repeat("\xFF", 500)]))->queryText());
+        $this->assertSame('GET ?', (new Command('get', [str_repeat('k', 100) . "\xFF" . str_repeat('k', 100)]))->queryText());
+    }
+
+    public function test_a_stored_procedure_name_that_is_not_utf8_is_not_reported(): void
+    {
+        $command = new Command('fcall', ["\xFF\xFE", 0]);
+
+        $this->assertNull($command->storedProcedureName());
+        $this->assertSame('FCALL ? ?', $command->queryText());
+    }
+
     public function test_many_arguments_are_cut(): void
     {
         $text = (new Command('del', array_fill(0, 100, 'key')))->queryText();
