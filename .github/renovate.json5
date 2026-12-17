@@ -53,6 +53,17 @@
       ],
       dependencyDashboardApproval: true,
     },
+    {
+      // Ours, and CI and the release workflow run it, so don't wait for Monday. One group keeps the
+      // composer.json and workflow pins in step.
+      groupName: 'dev-tools',
+      matchPackageNames: [
+        'open-telemetry/dev-tools',
+      ],
+      schedule: [
+        'at any time',
+      ],
+    },
   ],
   labels: [
     'dependencies',
