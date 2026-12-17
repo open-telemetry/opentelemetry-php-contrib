@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Unit;
 
+use ArrayObject;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Context;
 use OpenTelemetry\API\Trace\SpanKind;
@@ -19,6 +20,7 @@ use OpenTelemetry\TestUtils\TestState;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use stdClass;
 
 /**
  * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.45.0/docs/db/redis.md
@@ -32,7 +34,7 @@ final class RedisTracerTest extends TestCase
         $tracer = RedisTracer::create('predis', new Configuration(), new Context(Globals::tracerProvider()));
 
         $this->assertNotNull($tracer);
-        $tracer->end($tracer->start(new Command('ping')));
+        $tracer->end($tracer->start(new stdClass(), new Command('ping')));
 
         $scope = $this->span()->getInstrumentationScope();
         $this->assertSame('io.opentelemetry.contrib.php.redis', $scope->getName());
@@ -50,7 +52,7 @@ final class RedisTracerTest extends TestCase
         $tracer = RedisTracer::create('predis', $configuration, new Context(Globals::tracerProvider()));
 
         $this->assertNotNull($tracer);
-        $tracer->end($tracer->start(new Command('get', ['key'])));
+        $tracer->end($tracer->start(new stdClass(), new Command('get', ['key'])));
 
         $this->assertFalse($this->span()->getAttributes()->has('db.query.text'));
     }
@@ -75,6 +77,7 @@ final class RedisTracerTest extends TestCase
         $tracer = $this->tracer();
 
         $tracer->end($tracer->start(
+            new stdClass(),
             new Command('hmset', ['hash', 'field', 'value']),
             new Endpoint('redis.example.com', 6380, '2'),
             'Client::hmset',
@@ -103,7 +106,7 @@ final class RedisTracerTest extends TestCase
     {
         $tracer = $this->tracer();
 
-        $tracer->end($tracer->start(new Command('ping'), new Endpoint('localhost', 6379)));
+        $tracer->end($tracer->start(new stdClass(), new Command('ping'), new Endpoint('localhost', 6379)));
 
         $attributes = $this->span()->getAttributes();
         $this->assertSame('localhost', $attributes->get('server.address'));
@@ -114,7 +117,7 @@ final class RedisTracerTest extends TestCase
     {
         $tracer = $this->tracer();
 
-        $tracer->end($tracer->start(new Command('ping')));
+        $tracer->end($tracer->start(new stdClass(), new Command('ping')));
 
         $this->assertSame([
             'db.system.name' => 'redis',
@@ -127,7 +130,7 @@ final class RedisTracerTest extends TestCase
     {
         $tracer = $this->tracer();
 
-        $tracer->end($tracer->start(new Batch(Batch::PIPELINE, [new Command('set', ['a', '1']), new Command('get', ['a'])])));
+        $tracer->end($tracer->start(new stdClass(), new Batch(Batch::PIPELINE, [new Command('set', ['a', '1']), new Command('get', ['a'])])));
 
         $span = $this->span();
         $this->assertSame('PIPELINE', $span->getName());
@@ -140,7 +143,7 @@ final class RedisTracerTest extends TestCase
     {
         $tracer = $this->tracer();
 
-        $tracer->end($tracer->start(new Command('fcall', ['getCustomer', 0])));
+        $tracer->end($tracer->start(new stdClass(), new Command('fcall', ['getCustomer', 0])));
 
         $this->assertSame('getCustomer', $this->span()->getAttributes()->get('db.stored_procedure.name'));
     }
@@ -149,7 +152,7 @@ final class RedisTracerTest extends TestCase
     {
         $tracer = $this->tracer(new RedisConfiguration(captureQueryText: false));
 
-        $tracer->end($tracer->start(new Command('get', ['key'])));
+        $tracer->end($tracer->start(new stdClass(), new Command('get', ['key'])));
 
         $this->assertFalse($this->span()->getAttributes()->has('db.query.text'));
     }
@@ -158,7 +161,7 @@ final class RedisTracerTest extends TestCase
     {
         $tracer = $this->tracer();
 
-        $tracer->end($tracer->start(new Command('incr', ['key'])), null, 'WRONGTYPE Operation against a key holding the wrong kind of value');
+        $tracer->end($tracer->start(new stdClass(), new Command('incr', ['key'])), null, 'WRONGTYPE Operation against a key holding the wrong kind of value');
 
         $span = $this->span();
         $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
@@ -172,7 +175,7 @@ final class RedisTracerTest extends TestCase
     {
         $tracer = $this->tracer();
 
-        $tracer->end($tracer->start(new Command('nope', ['hunter2'])), null, "ERR unknown command 'nope', with args beginning with: 'hunter2' ");
+        $tracer->end($tracer->start(new stdClass(), new Command('nope', ['hunter2'])), null, "ERR unknown command 'nope', with args beginning with: 'hunter2' ");
 
         $span = $this->span();
         $this->assertSame("ERR unknown command '?' ", $span->getStatus()->getDescription());
@@ -184,7 +187,7 @@ final class RedisTracerTest extends TestCase
     {
         $tracer = $this->tracer();
 
-        $tracer->end($tracer->start(new Command('nope')), null, $error);
+        $tracer->end($tracer->start(new stdClass(), new Command('nope')), null, $error);
 
         $this->assertSame($expected, $this->span()->getStatus()->getDescription());
     }
@@ -203,7 +206,7 @@ final class RedisTracerTest extends TestCase
     {
         $tracer = $this->tracer();
 
-        $tracer->end($tracer->start(new Command('get', ['key'])), null, null, new Endpoint('redis.example.com', 6380, '2'));
+        $tracer->end($tracer->start(new stdClass(), new Command('get', ['key'])), null, null, new Endpoint('redis.example.com', 6380, '2'));
 
         $span = $this->span();
         $this->assertSame('redis.example.com', $span->getAttributes()->get('server.address'));
@@ -214,7 +217,7 @@ final class RedisTracerTest extends TestCase
     public function test_a_started_span_is_recording(): void
     {
         $tracer = $this->tracer();
-        $scope = $tracer->start(new Command('ping'));
+        $scope = $tracer->start(new stdClass(), new Command('ping'));
 
         $this->assertTrue($tracer->isRecording($scope));
         $this->assertFalse($tracer->isRecording(null));
@@ -226,18 +229,20 @@ final class RedisTracerTest extends TestCase
     {
         $tracer = $this->tracer();
 
-        $tracer->end($tracer->start(new Command('ping'), new Endpoint('tls://user:hunter2@redis.example.com', 6380)));
+        $tracer->end($tracer->start(new stdClass(), new Command('ping'), new Endpoint('tls://user:hunter2@redis.example.com', 6380)));
 
         $this->assertSame('redis.example.com', $this->span()->getAttributes()->get('server.address'));
     }
 
-    public function test_a_command_inside_another_is_not_reported_again(): void
+    public function test_a_command_sent_through_another_client_is_not_reported_again(): void
     {
         $tracer = $this->tracer();
+        $client = new stdClass();
+        $connection = new stdClass();
 
         // A client built on another: both hooks see the command, and the outer one is kept.
-        $outer = $tracer->start(new Command('get', ['key']), new Endpoint('outer.example.com'));
-        $inner = $tracer->start(new Command('rawcommand', ['get', 'key']), new Endpoint('inner.example.com'));
+        $outer = $tracer->start($client, new Command('get', ['key']), new Endpoint('outer.example.com'), sendsThrough: [$connection]);
+        $inner = $tracer->start($connection, new Command('rawcommand', ['get', 'key']), new Endpoint('inner.example.com'));
         $this->assertNotNull($outer);
         $this->assertNull($inner);
         $tracer->end($outer);
@@ -245,6 +250,55 @@ final class RedisTracerTest extends TestCase
         $span = $this->span();
         $this->assertSame('GET', $span->getName());
         $this->assertSame('outer.example.com', $span->getAttributes()->get('server.address'));
+    }
+
+    public function test_a_call_on_the_client_that_is_being_reported_is_not_reported_again(): void
+    {
+        $tracer = $this->tracer();
+        $client = new stdClass();
+
+        $outer = $tracer->start($client, new Batch(Batch::MULTI, []));
+        $this->assertNull($tracer->start($client, new Command('exec')));
+        $tracer->end($outer);
+
+        $this->assertCount(1, $this->spanStorage);
+    }
+
+    public function test_a_command_of_another_client_inside_an_operation_is_reported(): void
+    {
+        $tracer = $this->tracer();
+        $client = new stdClass();
+        $connection = new stdClass();
+        $other = new stdClass();
+
+        // An application uses a second client in the callback of a transaction.
+        $outer = $tracer->start($client, new Batch(Batch::MULTI, []), sendsThrough: [$connection]);
+        $inner = $tracer->start($other, new Command('incr', ['counter']));
+        $this->assertNotNull($inner);
+        // The first client is still being reported while the second is.
+        $this->assertNull($tracer->start($client, new Command('exec')));
+        $this->assertNull($tracer->start($connection, new Command('exec')));
+        $tracer->end($inner);
+        $tracer->end($outer);
+
+        $this->assertCount(2, $this->spanStorage);
+        $command = $this->spanStorage[0];
+        $transaction = $this->spanStorage[1];
+        $this->assertInstanceOf(ImmutableSpan::class, $command);
+        $this->assertInstanceOf(ImmutableSpan::class, $transaction);
+        $this->assertSame('INCR', $command->getName());
+        $this->assertSame($transaction->getSpanId(), $command->getParentSpanId());
+    }
+
+    public function test_a_class_stands_for_all_its_instances(): void
+    {
+        $tracer = $this->tracer();
+
+        $outer = $tracer->start(new stdClass(), new Command('get', ['key']), sendsThrough: [ArrayObject::class]);
+        $this->assertNull($tracer->start(new ArrayObject(), new Command('get', ['key'])));
+        $this->assertNotNull($inner = $tracer->start(new stdClass(), new Command('get', ['key'])));
+        $tracer->end($inner);
+        $tracer->end($outer);
     }
 
     public function test_ending_what_was_not_started_does_nothing(): void
@@ -268,10 +322,10 @@ final class RedisTracerTest extends TestCase
     {
         $tracer = $this->tracer();
 
-        $first = $tracer->start(new Command('get', ['a']));
+        $first = $tracer->start(new stdClass(), new Command('get', ['a']));
         $this->assertNotNull($first);
         $tracer->end($first);
-        $second = $tracer->start(new Command('get', ['b']));
+        $second = $tracer->start(new stdClass(), new Command('get', ['b']));
         $this->assertNotNull($second);
         $tracer->end($second);
 
@@ -282,7 +336,7 @@ final class RedisTracerTest extends TestCase
     {
         $tracer = $this->tracer();
 
-        $tracer->end($tracer->start(new Command('incr', ['key'])), new RuntimeException('ERR value is not an integer or out of range'));
+        $tracer->end($tracer->start(new stdClass(), new Command('incr', ['key'])), new RuntimeException('ERR value is not an integer or out of range'));
 
         $span = $this->span();
         $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
@@ -295,7 +349,7 @@ final class RedisTracerTest extends TestCase
     {
         $tracer = $this->tracer();
 
-        $tracer->end($tracer->start(new Command('incr', ['key'])), new RuntimeException('ERR value is not an integer or out of range'));
+        $tracer->end($tracer->start(new stdClass(), new Command('incr', ['key'])), new RuntimeException('ERR value is not an integer or out of range'));
 
         $event = $this->span()->getEvents()[0];
         $this->assertSame('exception', $event->getName());
@@ -308,7 +362,7 @@ final class RedisTracerTest extends TestCase
         $tracer = $this->tracer();
 
         $tracer->end(
-            $tracer->start(new Command('foo', ['password123'])),
+            $tracer->start(new stdClass(), new Command('foo', ['password123'])),
             new RuntimeException("ERR unknown command 'FOO', with args beginning with: 'password123'"),
         );
 
@@ -327,7 +381,7 @@ final class RedisTracerTest extends TestCase
     {
         $tracer = $this->tracer();
 
-        $tracer->end($tracer->start(new Command('get', ['key'])), new RuntimeException('Connection refused'));
+        $tracer->end($tracer->start(new stdClass(), new Command('get', ['key'])), new RuntimeException('Connection refused'));
 
         $span = $this->span();
         $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());

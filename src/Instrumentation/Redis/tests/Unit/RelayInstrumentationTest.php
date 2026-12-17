@@ -7,6 +7,7 @@ namespace OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Unit;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Context;
 use OpenTelemetry\Contrib\Instrumentation\Redis\Configuration\RedisConfiguration;
+use OpenTelemetry\Contrib\Instrumentation\Redis\PredisInstrumentation;
 use OpenTelemetry\Contrib\Instrumentation\Redis\RelayInstrumentation;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
 use OpenTelemetry\Tests\Contrib\Instrumentation\Redis\Fixtures\Configuration;
@@ -15,6 +16,9 @@ use OpenTelemetry\TestUtils\TestState;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\TestCase;
+use Predis\Client;
+use Predis\Command\RawCommand;
+use Predis\Connection\AggregateConnectionInterface;
 use Relay\Relay as RelayClient;
 use stdClass;
 
@@ -61,6 +65,28 @@ final class RelayInstrumentationTest extends TestCase
         (new RelayInstrumentation())->register($hooks, new Configuration(new RedisConfiguration(disabledClients: ['phpredis'])), new Context());
 
         $this->assertNotSame([], $hooks->hooked());
+    }
+
+    /**
+     * A Predis connection to several servers does not say which of them use Relay.
+     */
+    public function test_a_command_predis_sends_to_several_servers_covers_those_of_relay(): void
+    {
+        $predis = new RecordingHookManager();
+        (new PredisInstrumentation())->register($predis, new Configuration(), new Context(Globals::tracerProvider()));
+        $client = $this->createStub(Client::class);
+        $client->method('getConnection')->willReturn($this->createStub(AggregateConnectionInterface::class));
+        $relay = new RelayClient();
+
+        $predis->pre(Client::class . '::executeCommand', $client, [new RawCommand('GET', ['key'])]);
+        $this->hooks->pre(RelayClient::class . '::get', $relay, ['key']);
+        $this->hooks->post(RelayClient::class . '::get', $relay, ['key']);
+        $predis->post(Client::class . '::executeCommand', $client);
+
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->spanStorage[0];
+        $this->assertInstanceOf(ImmutableSpan::class, $span);
+        $this->assertSame(Client::class . '::executeCommand', $span->getAttributes()->get('code.function.name'));
     }
 
     public function test_it_hooks_the_commands_of_the_extension(): void

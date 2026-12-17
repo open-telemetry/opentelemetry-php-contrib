@@ -15,13 +15,16 @@ use OpenTelemetry\Context\ContextStorageScopeInterface;
 use Predis\Client;
 use Predis\ClientInterface;
 use Predis\Command\CommandInterface;
+use Predis\Connection\AggregateConnectionInterface;
 use Predis\Connection\ConnectionInterface;
 use Predis\Connection\NodeConnectionInterface;
+use Predis\Connection\RelayConnection;
 use Predis\Pipeline\Atomic;
 use Predis\Pipeline\Pipeline;
 use Predis\Response\ErrorInterface;
 use Predis\Response\ServerException;
 use Predis\Transaction\MultiExec;
+use Relay\Relay;
 use Throwable;
 use WeakMap;
 
@@ -149,11 +152,13 @@ final class PredisInstrumentation implements Instrumentation
                 $this->push(
                     $client,
                     $tracer->start(
+                        $client,
                         new Command($command->getId(), $arguments),
                         $this->endpoint($connection),
                         $class . '::' . $function,
                         $filename,
                         $lineno,
+                        self::sendsThrough($connection),
                     ),
                     $connection,
                     self::selects($command->getId(), $arguments, []),
@@ -188,15 +193,19 @@ final class PredisInstrumentation implements Instrumentation
                 // An atomic pipeline wraps its commands in MULTI and EXEC.
                 $type = $pipeline instanceof Atomic ? Batch::MULTI : Batch::PIPELINE;
                 $connection = $connection instanceof ConnectionInterface ? $connection : null;
+                $client = $this->read(static fn (): mixed => $pipeline->getClient());
+                $client = $client instanceof ClientInterface ? $client : $pipeline;
 
                 $this->push(
                     $pipeline,
                     $tracer->start(
+                        $client,
                         $commands->build($type),
                         $connection === null ? null : $this->endpoint($connection),
                         $class . '::' . $function,
                         $filename,
                         $lineno,
+                        self::sendsThrough($connection),
                     ),
                     $connection,
                     $selects,
@@ -285,11 +294,13 @@ final class PredisInstrumentation implements Instrumentation
                 $this->push(
                     $transaction,
                     $tracer->start(
+                        $this->clients[$transaction] ?? $transaction,
                         $commands->build(Batch::MULTI),
                         $connection === null ? null : $this->endpoint($connection),
                         $class . '::' . $function,
                         $filename,
                         $lineno,
+                        self::sendsThrough($connection),
                     ),
                     $connection,
                     [],
@@ -322,6 +333,26 @@ final class PredisInstrumentation implements Instrumentation
                 $end($transaction, $params, $response, $exception);
             },
         );
+    }
+
+    /**
+     * The clients a connection sends its commands through, whose hooks see them as well.
+     *
+     * A connection to several servers does not say which of them use Relay, so every Relay client
+     * is taken to belong to it.
+     *
+     * @return list<object|class-string>
+     */
+    private static function sendsThrough(?ConnectionInterface $connection): array
+    {
+        if ($connection instanceof RelayConnection) {
+            return [$connection->getClient()];
+        }
+        if ($connection instanceof AggregateConnectionInterface) {
+            return [Relay::class];
+        }
+
+        return [];
     }
 
     /**

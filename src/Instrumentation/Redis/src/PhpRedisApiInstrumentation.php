@@ -191,8 +191,8 @@ abstract class PhpRedisApiInstrumentation implements Instrumentation
         /** @psalm-suppress UnusedClosureParam */
         $start = function (object $client, Operation $operation, string $class, string $function, ?string $filename, ?int $lineno, bool $clearsQueue = false) use ($tracer): void {
             $endpoint = $this->read(fn (): ?Endpoint => $this->endpoint($client));
-            $scope = $tracer->start($operation, $endpoint, $class . '::' . $function, $filename, $lineno);
-            // Null when a client built on this one is already reporting the operation.
+            $scope = $tracer->start($client, $operation, $endpoint, $class . '::' . $function, $filename, $lineno);
+            // Null when the call is part of an operation that is already being reported.
             if ($scope === null) {
                 $this->push($client, null);
 

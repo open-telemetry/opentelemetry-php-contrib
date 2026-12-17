@@ -6,6 +6,7 @@ namespace OpenTelemetry\Contrib\Instrumentation\Redis;
 
 use function explode;
 use function in_array;
+use function is_string;
 use OpenTelemetry\API\Configuration\ConfigProperties;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Context as InstrumentationContext;
 use OpenTelemetry\API\Trace\Span;
@@ -76,22 +77,35 @@ final class RedisTracer
      * Starts a span for the operation and makes it the current one. Pass the scope it returns to
      * {@see self::end()} when the operation is over.
      *
-     * Returns null, and starts nothing, when an operation is already being reported. One client can
-     * be built on another, as Predis is when it uses Relay for its connection, and then both
-     * clients' hooks see the same command. The outer client's span is the one that is kept.
+     * Returns null, and starts nothing, when the call is part of an operation that is already being
+     * reported. That is a call on a client whose own operation is still running, or on a client
+     * that one sends its commands through: Predis can use Relay for its connection, and then both
+     * clients' hooks see the same command. The outer span is the one that is kept.
      *
+     * A call on any other client gets its span. An application can use a second client while the
+     * first runs a callback, as in a Predis transaction.
+     *
+     * @param object $client the client the call is made on
      * @param string|null $function the client method that was called, as `Class::method`
+     * @param list<object|class-string> $sendsThrough the clients that `$client` sends its commands
+     *        through, whose calls are part of this operation. A class stands for all its
+     *        instances, for when the instance cannot be told.
      */
     public function start(
+        object $client,
         Operation $operation,
         ?Endpoint $endpoint = null,
         ?string $function = null,
         ?string $filename = null,
         ?int $lineno = null,
+        array $sendsThrough = [],
     ): ?ContextStorageScopeInterface {
         $parent = Context::getCurrent();
-        if ($parent->get(self::inOperation()) === true) {
-            return null;
+        $reporting = $parent->get(self::reporting()) ?? [];
+        foreach ($reporting as $reported) {
+            if ($reported === $client || (is_string($reported) && $client instanceof $reported)) {
+                return null;
+            }
         }
 
         $span = $this->tracer
@@ -106,7 +120,7 @@ final class RedisTracer
             ->setAttribute(CodeAttributes::CODE_LINE_NUMBER, $lineno)
             ->startSpan();
 
-        return Context::storage()->attach($span->storeInContext($parent)->with(self::inOperation(), true));
+        return Context::storage()->attach($span->storeInContext($parent)->with(self::reporting(), [...$reporting, $client, ...$sendsThrough]));
     }
 
     /**
@@ -166,16 +180,16 @@ final class RedisTracer
     }
 
     /**
-     * Marks the context of an operation that is being reported.
+     * The clients whose calls are part of the operations being reported in a context.
      *
-     * @return ContextKeyInterface<bool>
+     * @return ContextKeyInterface<list<object|class-string>>
      */
-    private static function inOperation(): ContextKeyInterface
+    private static function reporting(): ContextKeyInterface
     {
-        /** @var ContextKeyInterface<bool>|null $key */
+        /** @var ContextKeyInterface<list<object|class-string>>|null $key */
         static $key = null;
 
-        return $key ??= Context::createKey('opentelemetry-auto-redis-operation');
+        return $key ??= Context::createKey('opentelemetry-auto-redis-reporting');
     }
 
     /**

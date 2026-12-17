@@ -438,6 +438,46 @@ final class PredisTest extends TestCase
         $this->assertSame('5', $this->span(1)->getAttributes()->get('db.namespace'));
     }
 
+    public function test_a_command_of_another_client_in_the_callback_of_a_transaction_is_reported(): void
+    {
+        $other = new Client(['host' => getenv('REDIS_HOST') ?: 'localhost', 'port' => 6379, 'database' => 3]);
+        $other->connect();
+
+        $this->client->transaction(static function ($transaction) use ($other): void {
+            $transaction->set('a', '1');
+            $other->incr('counter');
+            $transaction->get('a');
+        });
+
+        $this->assertCount(2, $this->spanStorage);
+        $command = $this->span(0);
+        $transaction = $this->span(1);
+        $this->assertSame('INCR', $command->getName());
+        $this->assertSame('Predis\\Client::executeCommand', $command->getAttributes()->get('code.function.name'));
+        $this->assertSame($transaction->getSpanId(), $command->getParentSpanId());
+        $this->assertSame('MULTI', $transaction->getName());
+        $this->assertSame('SET a ?; GET a', $transaction->getAttributes()->get('db.query.text'));
+    }
+
+    public function test_a_command_of_another_client_in_the_callback_of_a_pipeline_is_reported(): void
+    {
+        $other = new Client(['host' => getenv('REDIS_HOST') ?: 'localhost', 'port' => 6379, 'database' => 3]);
+        $other->connect();
+
+        $this->client->pipeline(static function ($pipeline) use ($other): void {
+            $pipeline->set('a', '1');
+            $other->incr('counter');
+            $pipeline->get('a');
+        });
+
+        $names = [];
+        foreach ($this->spanStorage as $span) {
+            $this->assertInstanceOf(ImmutableSpan::class, $span);
+            $names[] = $span->getName();
+        }
+        $this->assertSame(['INCR', 'PIPELINE'], $names);
+    }
+
     public function test_a_transaction_that_is_retried_reports_the_commands_of_the_attempt_that_ran(): void
     {
         $other = new Client(['host' => getenv('REDIS_HOST') ?: 'localhost', 'port' => 6379, 'database' => 3]);

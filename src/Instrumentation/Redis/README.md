@@ -156,8 +156,12 @@ instrumentation/development:
 ## A client built on another
 
 One client can use another for its connection, as Predis does with Relay. Both clients' hooks then see the same
-command. Only the outer client's span is created: a command that starts while another is being reported is not
+command. Only the outer client's span is created: a call on the client it sends its commands through is not
 reported again.
+
+A command of any other client is reported, as a child of the span around it. That is the case for a second client
+used in the callback of a Predis transaction. A Predis connection to several servers, a cluster or replication,
+does not say which of them use Relay, so every Relay command sent while it reports one is taken to be its own.
 
 ## Other frameworks' Redis spans
 
@@ -195,5 +199,7 @@ package or the client is disabled. The instrumentation describes each call as a 
 `Endpoint` it goes to, and hands it to the tracer. The tracer builds the span, so the new client's telemetry
 matches the others'.
 
-`RedisTracer::start()` returns null when a client built on this one is already reporting the command. Pass what it
-returns to `RedisTracer::end()` either way.
+`RedisTracer::start()` is given the client the call is made on. It returns null when that client's own operation
+is still being reported, or when a client built on it is reporting the command. Pass what it returns to
+`RedisTracer::end()` either way. A client built on another names it in `sendsThrough`, so that its commands are
+not reported twice.

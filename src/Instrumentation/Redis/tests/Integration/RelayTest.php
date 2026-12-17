@@ -151,6 +151,33 @@ final class RelayTest extends TestCase
         $this->assertSame('Predis\Client::executeCommand', $this->span(0)->getAttributes()->get('code.function.name'));
     }
 
+    /**
+     * The transaction is reported once, by Predis. The command the application sends through a
+     * Relay client of its own, while the callback runs, is not part of it.
+     */
+    public function test_another_client_in_the_callback_of_a_predis_transaction_over_relay_is_reported(): void
+    {
+        $client = new Client(
+            ['host' => getenv('REDIS_HOST') ?: 'localhost', 'port' => 6379, 'database' => 3],
+            ['connections' => 'relay'],
+        );
+        $client->connect();
+        $this->spanStorage->exchangeArray([]);
+
+        $client->transaction(function ($transaction): void {
+            $transaction->set('a', '1');
+            $this->relay->incr('counter');
+            $transaction->get('a');
+        });
+
+        $spans = [];
+        foreach ($this->spanStorage as $span) {
+            $this->assertInstanceOf(ImmutableSpan::class, $span);
+            $spans[] = $span->getName() . ' by ' . $span->getAttributes()->get('code.function.name');
+        }
+        $this->assertSame(['INCR by Relay\\Relay::incr', 'MULTI by Predis\\Transaction\\MultiExec::execute'], $spans);
+    }
+
     public function test_keys_and_values_given_as_an_array(): void
     {
         $this->relay->mset(['a' => 'secret', 'b' => 'secret']);
