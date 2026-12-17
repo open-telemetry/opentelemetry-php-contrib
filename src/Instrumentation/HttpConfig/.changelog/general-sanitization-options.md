@@ -12,3 +12,8 @@
 - `Sanitization` and `UrlSanitization`, typed views of the general sanitization options, and
   `HttpConfig::withSanitization()` to apply them.
 - `UrlSanitizationAware`, for sanitizers that follow the general URL sanitization options.
+
+### Changed
+
+- The `default` sanitizer also redacts the `AWSAccessKeyId` and `Signature` query parameters, which the URL semantic
+  conventions list.

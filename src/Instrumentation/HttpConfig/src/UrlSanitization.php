@@ -13,12 +13,15 @@ namespace OpenTelemetry\Contrib\Instrumentation\HttpConfig;
 final class UrlSanitization
 {
     /**
-     * The query parameters redacted when the configuration names none.
+     * The query parameters redacted when the configuration names none: the list of the URL semantic
+     * conventions, for `url.full` and `url.query`.
      */
     public const DEFAULT_SENSITIVE_QUERY_PARAMETERS = [
         'X-Amz-Signature',
         'X-Amz-Credential',
         'X-Amz-Security-Token',
+        'AWSAccessKeyId',
+        'Signature',
         'sig',
         'X-Goog-Signature',
     ];

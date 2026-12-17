@@ -81,6 +81,16 @@ final class SanitizationTest extends TestCase
         );
     }
 
+    public function testTheDefaultListIsThatOfTheUrlSemanticConventions(): void
+    {
+        $query = 'X-Amz-Signature=a&X-Amz-Credential=b&X-Amz-Security-Token=c&AWSAccessKeyId=d&Signature=e&sig=f&X-Goog-Signature=g';
+
+        $this->assertSame(
+            'https://example.com?X-Amz-Signature=REDACTED&X-Amz-Credential=REDACTED&X-Amz-Security-Token=REDACTED&AWSAccessKeyId=REDACTED&Signature=REDACTED&sig=REDACTED&X-Goog-Signature=REDACTED&key=value',
+            (string) (new HttpConfig())->sanitizer->sanitize(Http::new('https://example.com?' . $query . '&key=value')),
+        );
+    }
+
     public function testTheListAppliesToTheDefaultSanitizerAmongOthers(): void
     {
         $http = new HttpConfig(
