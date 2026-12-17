@@ -3,8 +3,10 @@
 [![Source](https://img.shields.io/badge/source-contrib-green)](https://github.com/open-telemetry/opentelemetry-php-contrib/tree/main/src/Context/Revolt)
 [![Latest Version](https://poser.pugx.org/open-telemetry/opentelemetry-revolt-adapter/v/unstable)](https://packagist.org/packages/open-telemetry/opentelemetry-revolt-adapter/)
 [![Stable](https://poser.pugx.org/open-telemetry/opentelemetry-revolt-adapter/v/stable)](https://packagist.org/packages/open-telemetry/opentelemetry-revolt-adapter/)
+<!-- package-badges:start -->
 [![CI](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-context-revolt.yml/badge.svg?branch=main)](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-context-revolt.yml?query=branch%3Amain)
 [![Coverage](https://codecov.io/gh/open-telemetry/opentelemetry-php-contrib/branch/main/graph/badge.svg?flag=Context%2FRevolt)](https://app.codecov.io/gh/open-telemetry/opentelemetry-php-contrib?flags%5B0%5D=Context%2FRevolt)
+<!-- package-badges:end -->
 
 This is a read-only subtree split of https://github.com/open-telemetry/opentelemetry-php-contrib.
 

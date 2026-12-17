@@ -4,8 +4,10 @@
 [![Mirror](https://img.shields.io/badge/mirror-opentelemetry--php--contrib-blue)](https://github.com/opentelemetry-php/contrib-auto-psr15)
 [![Latest Version](http://poser.pugx.org/open-telemetry/opentelemetry-auto-psr15/v/unstable)](https://packagist.org/packages/open-telemetry/opentelemetry-auto-psr15/)
 [![Stable](http://poser.pugx.org/open-telemetry/opentelemetry-auto-psr15/v/stable)](https://packagist.org/packages/open-telemetry/opentelemetry-auto-psr15/)
+<!-- package-badges:start -->
 [![CI](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-instrumentation-psr15.yml/badge.svg?branch=main)](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-instrumentation-psr15.yml?query=branch%3Amain)
 [![Coverage](https://codecov.io/gh/open-telemetry/opentelemetry-php-contrib/branch/main/graph/badge.svg?flag=Instrumentation%2FPsr15)](https://app.codecov.io/gh/open-telemetry/opentelemetry-php-contrib?flags%5B0%5D=Instrumentation%2FPsr15)
+<!-- package-badges:end -->
 
 This is a read-only subtree split of https://github.com/open-telemetry/opentelemetry-php-contrib.
 

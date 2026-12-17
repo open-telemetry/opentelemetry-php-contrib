@@ -63,8 +63,11 @@ such as `Instrumentation/PDO`, so the badge shows that project's
 coverage alone. Codecov carries each flag forward, so the badge keeps
 the last upload from a run that tested the project.
 
-The root README lists every project with its badges, generated between
-two marker comments by `matrix.php --generate`.
+The badges go between `<!-- package-badges:start -->` and
+`<!-- package-badges:end -->` in each project's README. The root README
+lists every project with its badges, between `<!-- package-table:start -->`
+and `<!-- package-table:end -->`. dev-tools' `packages:badges` writes
+both, at the version `ci.yml` pins. `make ci-generate` runs it.
 
 In the Actions tab, the sidebar lists each project's workflow by path.
 "Run workflow" on one reruns that project alone, on any branch.
@@ -82,6 +85,9 @@ In the Actions tab, the sidebar lists each project's workflow by path.
    mistake, such as a project missing from `.gitsplit.yml`, fails here.
    Without this, a project with no workflow would never be tested and
    nothing would say so.
+4. runs dev-tools' `packages:badges --check`. It fails naming each
+   README that has no markers, or whose badges or project list differ
+   from what `make ci-generate` writes.
 
 `--check` fails naming the file at fault when:
 
@@ -99,10 +105,6 @@ In the Actions tab, the sidebar lists each project's workflow by path.
   differs from what `--generate` writes
 - two projects would get the same workflow, such as `Foo/Bar` and
   `Foo-Bar`
-- a project's `README.md` has no CI badge, or no coverage badge when
-  it has a `phpunit.xml.dist`. The error prints the line to add.
-- the root `README.md` has no marker comments for the project list, or
-  the list differs from what `--generate` writes
 
 A project is a `prefix` in `.gitsplit.yml`, unless it sets
 `extra.ci.skip`. It runs on every PHP version in `supported` and
@@ -119,10 +121,10 @@ allows.
 3. Add it to `autoload` and `replace` in the root `composer.json`.
 4. Add its owners to `.github/component_owners.yml`.
 5. If it needs more than the defaults, add `extra.ci` (below).
-6. Run `make ci-generate`. It writes the project's workflow and adds
-   the project to the root README's list. Commit both.
-7. Add its CI and coverage badges to its `README.md`, under the title.
-   `make ci-check` prints the lines if they're missing.
+6. Put `<!-- package-badges:start -->` and `<!-- package-badges:end -->`
+   in its `README.md`, under the title.
+7. Run `make ci-generate`. It writes the project's workflow and badges,
+   and adds the project to the root README's list. Commit all three.
 
 Removing a project, or setting `extra.ci.skip`, also needs
 `make ci-generate`, which deletes the workflow and the root README's
@@ -296,8 +298,8 @@ its dependencies first.
 # Tests for matrix.php, as ci.yml runs them
 make ci-test
 
-# Rewrite the project workflows and the root README's project list,
-# then check the repository as ci.yml does
+# Rewrite the project workflows, the badges and the root README's
+# project list, then check the repository as ci.yml does
 make ci-generate
 make ci-check
 

@@ -23,10 +23,12 @@ ci-test: ## Test the CI matrix script
 	$(DC_RUN_CI) .github/ci/vendor/bin/phpunit -c .github/ci/phpunit.xml.dist
 ci-cells: ## List the CI cells for PROJECT
 	@$(DC_RUN_CI) php .github/ci/matrix.php --project ${PROJECT}
-ci-generate: ## Write each project's CI workflow
+ci-generate: ## Write each project's CI workflow and README badges
 	$(DC_RUN_CI) php .github/ci/matrix.php --generate
+	$(DEV_TOOLS) $(BADGES) --write
 ci-check: ## Check the repository as CI does
 	$(DC_RUN_CI) php .github/ci/matrix.php --check
+	$(DEV_TOOLS) $(BADGES) --check
 all-checks: style validate phan psalm phpstan test ## All checks + tests
 all: update all-checks ## Everything
 all-lowest: update-lowest all-checks ## Everything, with lowest supported versions
@@ -60,10 +62,12 @@ packages-composer: ## Validate all composer packages
 	$(DC_RUN) php env XDEBUG_MODE=off vendor/bin/otel packages:composer:validate
 # dev-tools is installed on its own, at the version CI uses. Through the root vendor/ it would also
 # load every package's _register.php, which needs the SDK.
-DEV_TOOLS_VERSION := $(shell sed -n "s/^  DEV_TOOLS_VERSION: '\(.*\)'$$/\1/p" .github/workflows/changelog.yml)
+DEV_TOOLS_VERSION := $(shell sed -n "s/^  DEV_TOOLS_VERSION: '\(.*\)'$$/\1/p" .github/workflows/ci.yml)
+# Runs otel with the arguments after it. dev-tools requires PHP 8.2, so it runs on 8.5 as .github/ci does.
+DEV_TOOLS = $(if $(DEV_TOOLS_VERSION),,$(error DEV_TOOLS_VERSION not found in .github/workflows/ci.yml))PHP_VERSION=8.5 $(DC_RUN) -T php env XDEBUG_MODE=off sh -c 'rm -rf var/dev-tools && composer create-project --quiet --no-dev --prefer-dist open-telemetry/dev-tools var/dev-tools $(DEV_TOOLS_VERSION) && var/dev-tools/bin/otel "$$@"' otel
+BADGES = packages:badges --workflow='project-{slug}.yml'
 changelog: ## Check changelog fragments for changes since origin/main
-	$(if $(DEV_TOOLS_VERSION),,$(error DEV_TOOLS_VERSION not found in .github/workflows/changelog.yml))
-	$(DC_RUN) php env XDEBUG_MODE=off sh -c 'rm -rf var/dev-tools && composer create-project --quiet --no-dev --prefer-dist open-telemetry/dev-tools var/dev-tools $(DEV_TOOLS_VERSION) && var/dev-tools/bin/otel changelog:check'
+	$(DEV_TOOLS) changelog:check
 bash: ## Bash shell
 	$(DC_RUN_PHP) bash
 style: ## Run php-cs-fixer
