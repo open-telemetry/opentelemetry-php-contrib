@@ -11,6 +11,7 @@ use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ContextKeyInterface;
 use function OpenTelemetry\Instrumentation\hook;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
@@ -101,7 +102,11 @@ final class SymfonyInstrumentation
                 } else {
                     $span = $builder->startSpan();
                 }
-                Context::storage()->attach($span->storeInContext($parent));
+                $context = $span->storeInContext($parent);
+                if ($type !== HttpKernelInterface::SUB_REQUEST) {
+                    $context = $context->with(self::mainRequestSpan(), $span);
+                }
+                Context::storage()->attach($context);
 
                 return [$request];
             },
@@ -154,9 +159,8 @@ final class SymfonyInstrumentation
                 if (null === $scope) {
                     return;
                 }
-                $span = Span::fromContext($scope->context());
-                if (!$span->isRecording()) {
-                    // Sub-request/exception span was already ended by the handle() hook
+                $span = $scope->context()->get(self::mainRequestSpan());
+                if (!$span instanceof SpanInterface || $span !== Span::fromContext($scope->context())) {
                     return;
                 }
                 $scope->detach();
@@ -229,6 +233,13 @@ final class SymfonyInstrumentation
                 return $params;
             },
         );
+    }
+
+    private static function mainRequestSpan(): ContextKeyInterface
+    {
+        static $key = null;
+
+        return $key ??= Context::createKey(self::class . '::mainRequestSpan');
     }
 
     /**

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Tests\Instrumentation\Symfony\tests\Integration;
 
+use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Contrib\Propagation\TraceResponse\TraceResponsePropagator;
@@ -375,6 +376,26 @@ class SymfonyInstrumentationTest extends AbstractTest
         $span = $this->storage[0];
         $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
         $this->assertSame(500, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
+    }
+
+    public function test_unsampled_request_does_not_leave_its_context_for_the_next_request(): void
+    {
+        $kernel = $this->getHttpKernel(new EventDispatcher());
+
+        $unsampled = new Request();
+        $unsampled->headers->set('traceparent', '00-00000000000000000000000000000001-0000000000000001-00');
+        $kernel->terminate($unsampled, $kernel->handle($unsampled));
+
+        $this->assertFalse(Span::getCurrent()->getContext()->isValid());
+
+        $request = new Request();
+        $kernel->terminate($request, $kernel->handle($request));
+
+        $this->assertFalse(Span::getCurrent()->getContext()->isValid());
+        $this->assertCount(1, $this->storage);
+        $span = $this->storage[0];
+        $this->assertFalse($span->getParentContext()->isValid());
+        $this->assertNotSame('00000000000000000000000000000001', $span->getTraceId());
     }
 
     /**
