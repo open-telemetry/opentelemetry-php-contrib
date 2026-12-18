@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Tests\Instrumentation\Symfony\tests\Integration;
 
+use OpenTelemetry\API\Globals;
+use OpenTelemetry\API\Instrumentation\Configurator;
+use OpenTelemetry\API\Trace\NoopTracerProvider;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\Contrib\Propagation\TraceResponse\TraceResponsePropagator;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
@@ -502,6 +507,212 @@ class SymfonyInstrumentationTest extends AbstractTest
         );
     }
 
+    public static function leakedScopeCases(): array
+    {
+        return [
+            'span' => [static fn (): ContextInterface => Globals::tracerProvider()->getTracer('app')->spanBuilder('leaked')->startSpan()->storeInContext(Context::getCurrent())],
+            'value under the request span' => [static fn (): ContextInterface => Context::getCurrent()->with(Context::createKey('app'), 'leaked')],
+        ];
+    }
+
+    /**
+     * @dataProvider leakedScopeCases
+     * @param \Closure(): ContextInterface $leak
+     */
+    public function test_scope_left_attached_by_the_app_is_detached_with_the_request(\Closure $leak, int $type = HttpKernelInterface::MAIN_REQUEST): void
+    {
+        $kernel = $this->getHttpKernel($this->dispatcherLeaking($leak));
+
+        $request = new Request();
+        $response = $kernel->handle($request, $type);
+        if (HttpKernelInterface::MAIN_REQUEST === $type) {
+            $kernel->terminate($request, $response);
+        }
+
+        $this->assertFalse(Span::getCurrent()->getContext()->isValid());
+        $this->assertCount(1, $this->storage);
+        $this->assertSame($request->attributes->get(SpanInterface::class)->getContext()->getSpanId(), $this->storage[0]->getSpanId());
+    }
+
+    /**
+     * @dataProvider leakedScopeCases
+     * @param \Closure(): ContextInterface $leak
+     */
+    public function test_scope_left_attached_by_the_app_is_detached_with_the_sub_request(\Closure $leak): void
+    {
+        $this->test_scope_left_attached_by_the_app_is_detached_with_the_request($leak, HttpKernelInterface::SUB_REQUEST);
+    }
+
+    public static function tracerCases(): array
+    {
+        return [
+            'sdk' => [false],
+            'no-op' => [true],
+        ];
+    }
+
+    /**
+     * @dataProvider tracerCases
+     */
+    public function test_terminating_a_sub_request_leaves_the_main_request_running(bool $noop): void
+    {
+        $configured = $noop ? Configurator::create()->withTracerProvider(new NoopTracerProvider())->activate() : null;
+        $before = Context::getCurrent();
+        /** @var \ArrayObject<string, mixed> $seen */
+        $seen = new \ArrayObject();
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(KernelEvents::REQUEST, function (RequestEvent $event) use ($seen): void {
+            if (!$event->isMainRequest()) {
+                return;
+            }
+            $kernel = $event->getKernel();
+            $this->assertInstanceOf(HttpKernel::class, $kernel);
+            $app = Globals::tracerProvider()->getTracer('app')->spanBuilder('app')->startSpan();
+            $scope = $app->activate();
+            $context = Context::getCurrent();
+            $sub = new Request();
+            $kernel->terminate($sub, $kernel->handle($sub, HttpKernelInterface::SUB_REQUEST));
+            $seen['attached'] = Context::getCurrent() === $context;
+            $seen['exported'] = count($this->storage);
+            $scope->detach();
+            $app->end();
+        });
+        $kernel = $this->getHttpKernel($dispatcher);
+
+        try {
+            $request = new Request();
+            $kernel->terminate($request, $kernel->handle($request));
+
+            $this->assertTrue($seen['attached'] ?? false);
+            $this->assertSame($before, Context::getCurrent());
+            if (!$noop) {
+                $this->assertSame(1, $seen['exported'] ?? null);
+                $this->assertCount(3, $this->storage);
+                $this->assertSame($request->attributes->get(SpanInterface::class)->getContext()->getSpanId(), $this->storage[2]->getSpanId());
+            }
+        } finally {
+            $configured?->detach();
+        }
+    }
+
+    public function test_request_scope_is_detached_when_the_app_closes_its_own_in_a_terminate_listener(): void
+    {
+        $before = Context::getCurrent();
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(KernelEvents::REQUEST, static function () use ($dispatcher): void {
+            $span = Globals::tracerProvider()->getTracer('app')->spanBuilder('app')->startSpan();
+            $scope = $span->activate();
+            $dispatcher->addListener(KernelEvents::TERMINATE, static function () use ($span, $scope): void {
+                $scope->detach();
+                $span->end();
+            });
+        });
+        $kernel = $this->getHttpKernel($dispatcher);
+        $request = new Request();
+
+        $kernel->terminate($request, $kernel->handle($request));
+
+        $this->assertSame($before, Context::getCurrent());
+        $this->assertCount(2, $this->storage);
+    }
+
+    public function test_main_request_handled_again_as_a_sub_request_is_still_terminated(): void
+    {
+        $before = Context::getCurrent();
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(KernelEvents::REQUEST, static function (RequestEvent $event): void {
+            if ($event->isMainRequest()) {
+                $event->getKernel()->handle($event->getRequest(), HttpKernelInterface::SUB_REQUEST);
+            }
+        });
+        $kernel = $this->getHttpKernel($dispatcher);
+        $request = new Request();
+
+        $kernel->terminate($request, $kernel->handle($request));
+
+        $this->assertSame($before, Context::getCurrent());
+        $this->assertCount(2, $this->storage);
+    }
+
+    public function test_request_handled_as_a_sub_request_then_as_the_main_request_is_terminated(): void
+    {
+        $before = Context::getCurrent();
+        $kernel = $this->getHttpKernel(new EventDispatcher());
+        $request = new Request();
+
+        $kernel->handle($request, HttpKernelInterface::SUB_REQUEST);
+        $kernel->terminate($request, $kernel->handle($request));
+
+        $this->assertSame($before, Context::getCurrent());
+        $this->assertCount(2, $this->storage);
+    }
+
+    public function test_terminating_a_nested_main_request_under_a_noop_tracer_leaves_the_outer_one_attached(): void
+    {
+        $noop = Configurator::create()->withTracerProvider(new NoopTracerProvider())->activate();
+        $before = Context::getCurrent();
+        $key = Context::createKey('app');
+        /** @var \ArrayObject<string, mixed> $seen */
+        $seen = new \ArrayObject();
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(KernelEvents::REQUEST, function (RequestEvent $event) use ($key, $seen): void {
+            if ('/inner' === $event->getRequest()->getPathInfo()) {
+                return;
+            }
+            $kernel = $event->getKernel();
+            $this->assertInstanceOf(HttpKernel::class, $kernel);
+            $scope = Context::storage()->attach(Context::getCurrent()->with($key, 'app'));
+            $inner = Request::create('/inner');
+            $kernel->terminate($inner, $kernel->handle($inner));
+            $seen['app'] = Context::getCurrent()->get($key);
+            $scope->detach();
+        });
+        $kernel = $this->getHttpKernel($dispatcher);
+
+        try {
+            $request = Request::create('/outer');
+            $kernel->terminate($request, $kernel->handle($request));
+
+            $this->assertSame('app', $seen['app'] ?? null);
+            $this->assertSame($before, Context::getCurrent());
+        } finally {
+            $noop->detach();
+        }
+    }
+
+    /**
+     * A no-op tracer gives a sub-request the span of its main request.
+     */
+    public function test_sub_request_under_a_noop_tracer_leaves_the_main_request_scopes_attached(): void
+    {
+        $noop = Configurator::create()->withTracerProvider(new NoopTracerProvider())->activate();
+        $before = Context::getCurrent();
+        $key = Context::createKey('app');
+        /** @var \ArrayObject<string, mixed> $seen */
+        $seen = new \ArrayObject();
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(KernelEvents::REQUEST, static function (RequestEvent $event) use ($key, $seen): void {
+            if (!$event->isMainRequest()) {
+                return;
+            }
+            $scope = Context::storage()->attach(Context::getCurrent()->with($key, 'app'));
+            $event->getKernel()->handle(new Request(), HttpKernelInterface::SUB_REQUEST);
+            $seen['app'] = Context::getCurrent()->get($key);
+            $scope->detach();
+        });
+        $kernel = $this->getHttpKernel($dispatcher);
+
+        try {
+            $request = new Request();
+            $kernel->terminate($request, $kernel->handle($request));
+
+            $this->assertSame('app', $seen['app'] ?? null);
+            $this->assertSame($before, Context::getCurrent());
+        } finally {
+            $noop->detach();
+        }
+    }
+
     /**
      * A dispatcher whose request listener reads the request, as the router listener of an application does.
      *
@@ -512,6 +723,21 @@ class SymfonyInstrumentationTest extends AbstractTest
         $dispatcher = new EventDispatcher();
         $dispatcher->addListener(KernelEvents::REQUEST, static function (RequestEvent $event) use ($read): void {
             $read($event->getRequest());
+        });
+
+        return $dispatcher;
+    }
+
+    /**
+     * A dispatcher whose request listener attaches a context and never detaches it.
+     *
+     * @param \Closure(): ContextInterface $leak
+     */
+    private function dispatcherLeaking(\Closure $leak): EventDispatcher
+    {
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(KernelEvents::REQUEST, static function () use ($leak): void {
+            Context::storage()->attach($leak());
         });
 
         return $dispatcher;
