@@ -18,7 +18,7 @@
     "friendsofphp/php-cs-fixer": "^3.7",
     "league/uri": "^7.5",
     "open-telemetry/sdk": "^1.20",
-    "open-telemetry/sdk-configuration": "^0.13",
+    "open-telemetry/sdk-configuration": "^0.13 || ^1.0",
     "phan/phan": "^6.0",
     "phpstan/phpstan": "^2.2",
     "phpstan/phpstan-phpunit": "^2.0",
