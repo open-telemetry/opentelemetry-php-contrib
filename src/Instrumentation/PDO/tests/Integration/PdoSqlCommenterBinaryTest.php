@@ -4,15 +4,8 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Tests\Instrumentation\PDO\Integration;
 
-use ArrayObject;
-use OpenTelemetry\API\Instrumentation\Configurator;
-use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
-use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\Contrib\SqlCommenter\SqlCommenter;
-use OpenTelemetry\SDK\Trace\ImmutableSpan;
-use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
-use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
-use OpenTelemetry\SDK\Trace\TracerProvider;
+use OpenTelemetry\TestUtils\TestState;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
@@ -26,29 +19,7 @@ use PHPUnit\Framework\TestCase;
  */
 class PdoSqlCommenterBinaryTest extends TestCase
 {
-    private ScopeInterface $scope;
-    /** @var ArrayObject<int, ImmutableSpan> */
-    private ArrayObject $storage;
-
-    public function setUp(): void
-    {
-        $this->storage = new ArrayObject();
-        $tracerProvider = new TracerProvider(
-            new SimpleSpanProcessor(
-                new InMemoryExporter($this->storage)
-            )
-        );
-
-        $this->scope = Configurator::create()
-            ->withTracerProvider($tracerProvider)
-            ->withPropagator(TraceContextPropagator::getInstance())
-            ->activate();
-    }
-
-    public function tearDown(): void
-    {
-        $this->scope->detach();
-    }
+    use TestState;
 
     public function test_binary_literal_survives_sqlcommenter_injection_via_exec(): void
     {
