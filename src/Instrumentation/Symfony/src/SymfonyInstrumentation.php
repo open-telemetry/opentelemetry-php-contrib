@@ -99,6 +99,9 @@ final class SymfonyInstrumentation
                         ->setAttribute(ServerAttributes::SERVER_PORT, self::read(static fn () => $probe->getPort()))
                         ->startSpan();
                     $request->attributes->set(SpanInterface::class, $span);
+                    if ($type !== HttpKernelInterface::SUB_REQUEST) {
+                        self::mainRequestSpans()[$request] = $span;
+                    }
                 } else {
                     $span = $builder->startSpan();
                 }
@@ -123,8 +126,20 @@ final class SymfonyInstrumentation
                 $type = $params[1] ?? HttpKernelInterface::MAIN_REQUEST;
                 $isSubRequest = ($type === HttpKernelInterface::SUB_REQUEST);
 
-                // MAIN_REQUEST without exception: let terminate() handle everything
+                // MAIN_REQUEST without exception: terminate() ends the span. The response is sent
+                // before terminate() runs, so traceresponse has to be added here.
                 if (!$isSubRequest && null === $exception) {
+                    // Not the span on top: a main request handled inside this one can still be attached.
+                    $request = ($params[0] instanceof Request) ? $params[0] : null;
+                    $span = null !== $request ? (self::mainRequestSpans()[$request] ?? null) : null;
+                    if (null !== $response && $span instanceof SpanInterface && !self::sharedCacheMayStore($response)) {
+                        Globals::responsePropagator()->inject(
+                            $response,
+                            ResponsePropagationSetter::instance(),
+                            $span->storeInContext($scope->context()),
+                        );
+                    }
+
                     return;
                 }
 
@@ -205,9 +220,6 @@ final class SymfonyInstrumentation
 
                 $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE, $contentLength);
 
-                $prop = Globals::responsePropagator();
-                $prop->inject($response, ResponsePropagationSetter::instance(), $scope->context());
-
                 $span->end();
             }
         );
@@ -240,6 +252,33 @@ final class SymfonyInstrumentation
         static $key = null;
 
         return $key ??= Context::createKey(self::class . '::mainRequestSpan');
+    }
+
+    /**
+     * The span of each request handled as a main request. The request's SpanInterface attribute is
+     * replaced if the same request is handled again as a sub-request.
+     *
+     * @return \WeakMap<Request, SpanInterface>
+     */
+    private static function mainRequestSpans(): \WeakMap
+    {
+        static $map = null;
+
+        /** @var \WeakMap<Request, SpanInterface> */
+        return $map ??= new \WeakMap();
+    }
+
+    /**
+     * Whether the response says a shared cache, a CDN included, may store it and hand its propagation
+     * headers to everyone it is served to. HttpCache's default_ttl is applied after handle() returns.
+     */
+    private static function sharedCacheMayStore(Response $response): bool
+    {
+        return $response->isCacheable()
+            || $response->headers->hasCacheControlDirective('public')
+            || $response->headers->hasCacheControlDirective('s-maxage')
+            || $response->headers->has('CDN-Cache-Control')
+            || str_contains(strtolower(implode(',', $response->headers->all('Surrogate-Control'))), 'max-age');
     }
 
     /**

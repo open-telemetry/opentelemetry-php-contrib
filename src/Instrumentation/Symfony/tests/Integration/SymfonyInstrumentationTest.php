@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OpenTelemetry\Tests\Instrumentation\Symfony\tests\Integration;
 
 use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Contrib\Propagation\TraceResponse\TraceResponsePropagator;
@@ -396,6 +397,109 @@ class SymfonyInstrumentationTest extends AbstractTest
         $span = $this->storage[0];
         $this->assertFalse($span->getParentContext()->isValid());
         $this->assertNotSame('00000000000000000000000000000001', $span->getTraceId());
+    }
+
+    public function test_traceresponse_is_on_the_response_before_terminate(): void
+    {
+        $kernel = $this->getHttpKernel(new EventDispatcher());
+        $request = new Request();
+
+        $response = $kernel->handle($request);
+
+        $this->assertCount(0, $this->storage);
+        $context = $request->attributes->get(SpanInterface::class)->getContext();
+        $this->assertSame(
+            sprintf('00-%s-%s-01', $context->getTraceId(), $context->getSpanId()),
+            $response->headers->get(TraceResponsePropagator::TRACERESPONSE)
+        );
+
+        $kernel->terminate($request, $response);
+        $this->assertCount(1, $this->storage);
+    }
+
+    public function test_traceresponse_is_not_set_on_a_sub_request_response(): void
+    {
+        $kernel = $this->getHttpKernel(new EventDispatcher());
+
+        $response = $kernel->handle(new Request(), HttpKernelInterface::SUB_REQUEST);
+
+        $this->assertFalse($response->headers->has(TraceResponsePropagator::TRACERESPONSE));
+    }
+
+    public function test_traceresponse_names_the_request_handle_returned_for_when_a_nested_one_is_still_attached(): void
+    {
+        /** @var \ArrayObject<string, mixed> $inner */
+        $inner = new \ArrayObject();
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(KernelEvents::REQUEST, static function (RequestEvent $event) use ($inner): void {
+            if ('/inner' === $event->getRequest()->getPathInfo()) {
+                return;
+            }
+            $inner['request'] = Request::create('/inner');
+            $inner['response'] = $event->getKernel()->handle($inner['request']);
+        });
+        $kernel = $this->getHttpKernel($dispatcher);
+        $request = Request::create('/outer');
+
+        $response = $kernel->handle($request);
+
+        $context = $request->attributes->get(SpanInterface::class)->getContext();
+        $this->assertSame(
+            sprintf('00-%s-%s-01', $context->getTraceId(), $context->getSpanId()),
+            $response->headers->get(TraceResponsePropagator::TRACERESPONSE)
+        );
+        $this->assertInstanceOf(Request::class, $inner['request']);
+        $this->assertInstanceOf(Response::class, $inner['response']);
+        $kernel->terminate($inner['request'], $inner['response']);
+        $kernel->terminate($request, $response);
+    }
+
+    public static function sharedCacheResponses(): array
+    {
+        return [
+            'public, max-age' => [static fn () => (new Response('Hello'))->setPublic()->setMaxAge(60)],
+            'public redirect' => [static fn () => (new Response('', Response::HTTP_TEMPORARY_REDIRECT))->setPublic()->setMaxAge(3600)],
+            's-maxage' => [static fn () => (new Response('', Response::HTTP_NO_CONTENT))->setSharedMaxAge(60)],
+            'CDN-Cache-Control' => [static fn () => new Response('Hello', Response::HTTP_OK, ['CDN-Cache-Control' => 'max-age=600'])],
+            'Surrogate-Control max-age' => [static fn () => new Response('Hello', Response::HTTP_OK, ['Surrogate-Control' => 'max-age=600'])],
+            'Surrogate-Control max-age on a second line' => [static fn () => new Response('Hello', Response::HTTP_OK, ['Surrogate-Control' => ['content="ESI/1.0"', 'max-age=60']])],
+        ];
+    }
+
+    /**
+     * @dataProvider sharedCacheResponses
+     */
+    public function test_traceresponse_is_not_set_on_a_response_a_shared_cache_may_store(\Closure $controller): void
+    {
+        $kernel = $this->getHttpKernel(new EventDispatcher(), $controller);
+        $request = new Request();
+
+        $response = $kernel->handle($request);
+        $kernel->terminate($request, $response);
+
+        $this->assertFalse($response->headers->has(TraceResponsePropagator::TRACERESPONSE));
+    }
+
+    public function test_traceresponse_names_the_main_request_when_it_is_handled_again_as_a_sub_request(): void
+    {
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(KernelEvents::REQUEST, static function (RequestEvent $event): void {
+            if ($event->isMainRequest()) {
+                $event->getKernel()->handle($event->getRequest(), HttpKernelInterface::SUB_REQUEST);
+            }
+        });
+        $kernel = $this->getHttpKernel($dispatcher);
+        $request = new Request();
+
+        $response = $kernel->handle($request);
+        $kernel->terminate($request, $response);
+
+        $server = array_values(array_filter($this->storage->getArrayCopy(), static fn ($span) => SpanKind::KIND_SERVER === $span->getKind()));
+        $this->assertCount(1, $server);
+        $this->assertSame(
+            sprintf('00-%s-%s-01', $server[0]->getTraceId(), $server[0]->getSpanId()),
+            $response->headers->get(TraceResponsePropagator::TRACERESPONSE)
+        );
     }
 
     /**
