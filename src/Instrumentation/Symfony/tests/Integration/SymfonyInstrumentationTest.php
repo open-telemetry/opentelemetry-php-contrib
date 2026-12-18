@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Tests\Instrumentation\Symfony\tests\Integration;
 
+use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\Contrib\Propagation\TraceResponse\TraceResponsePropagator;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
@@ -426,6 +429,42 @@ class SymfonyInstrumentationTest extends AbstractTest
         $this->assertFalse($response->headers->has(TraceResponsePropagator::TRACERESPONSE));
     }
 
+    public static function leakedScopeCases(): array
+    {
+        return [
+            'span' => [static fn (): ContextInterface => Globals::tracerProvider()->getTracer('app')->spanBuilder('leaked')->startSpan()->storeInContext(Context::getCurrent())],
+            'value under the request span' => [static fn (): ContextInterface => Context::getCurrent()->with(Context::createKey('app'), 'leaked')],
+        ];
+    }
+
+    /**
+     * @dataProvider leakedScopeCases
+     * @param \Closure(): ContextInterface $leak
+     */
+    public function test_scope_left_attached_by_the_app_is_detached_with_the_request(\Closure $leak, int $type = HttpKernelInterface::MAIN_REQUEST): void
+    {
+        $kernel = $this->getHttpKernel($this->dispatcherLeaking($leak));
+
+        $request = new Request();
+        $response = $kernel->handle($request, $type);
+        if (HttpKernelInterface::MAIN_REQUEST === $type) {
+            $kernel->terminate($request, $response);
+        }
+
+        $this->assertFalse(Span::getCurrent()->getContext()->isValid());
+        $this->assertCount(1, $this->storage);
+        $this->assertSame($request->attributes->get(SpanInterface::class)->getContext()->getSpanId(), $this->storage[0]->getSpanId());
+    }
+
+    /**
+     * @dataProvider leakedScopeCases
+     * @param \Closure(): ContextInterface $leak
+     */
+    public function test_scope_left_attached_by_the_app_is_detached_with_the_sub_request(\Closure $leak): void
+    {
+        $this->test_scope_left_attached_by_the_app_is_detached_with_the_request($leak, HttpKernelInterface::SUB_REQUEST);
+    }
+
     /**
      * A dispatcher whose request listener reads the request, as the router listener of an application does.
      *
@@ -436,6 +475,21 @@ class SymfonyInstrumentationTest extends AbstractTest
         $dispatcher = new EventDispatcher();
         $dispatcher->addListener(KernelEvents::REQUEST, static function (RequestEvent $event) use ($read): void {
             $read($event->getRequest());
+        });
+
+        return $dispatcher;
+    }
+
+    /**
+     * A dispatcher whose request listener attaches a context and never detaches it.
+     *
+     * @param \Closure(): ContextInterface $leak
+     */
+    private function dispatcherLeaking(\Closure $leak): EventDispatcher
+    {
+        $dispatcher = new EventDispatcher();
+        $dispatcher->addListener(KernelEvents::REQUEST, static function () use ($leak): void {
+            Context::storage()->attach($leak());
         });
 
         return $dispatcher;
