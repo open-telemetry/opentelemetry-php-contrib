@@ -102,7 +102,7 @@ final class SymfonyInstrumentation
                 } else {
                     $span = $builder->startSpan();
                 }
-                $context = $span->storeInContext($parent);
+                $context = $span->storeInContext($parent)->with(self::handledSpan(), $span);
                 if ($type !== HttpKernelInterface::SUB_REQUEST) {
                     $context = $context->with(self::mainRequestSpan(), $span);
                 }
@@ -123,13 +123,28 @@ final class SymfonyInstrumentation
                 $type = $params[1] ?? HttpKernelInterface::MAIN_REQUEST;
                 $isSubRequest = ($type === HttpKernelInterface::SUB_REQUEST);
 
-                // MAIN_REQUEST without exception: let terminate() handle everything
+                // MAIN_REQUEST without exception: terminate() ends the span. The response is sent
+                // before terminate() runs, so traceresponse has to be added here.
                 if (!$isSubRequest && null === $exception) {
+                    $span = $scope->context()->get(self::mainRequestSpan());
+                    if (null !== $response && $span instanceof SpanInterface) {
+                        Globals::responsePropagator()->inject(
+                            $response,
+                            ResponsePropagationSetter::instance(),
+                            $span->storeInContext($scope->context()),
+                        );
+                    }
+
                     return;
                 }
 
-                $span = Span::fromContext($scope->context());
-                $scope->detach();
+                $span = $scope->context()->get(self::handledSpan());
+                if ($span instanceof SpanInterface) {
+                    self::detachScopesOf($span, self::handledSpan());
+                } else {
+                    $span = Span::fromContext($scope->context());
+                    $scope->detach();
+                }
 
                 // Record exception if present
                 if (null !== $exception) {
@@ -160,10 +175,10 @@ final class SymfonyInstrumentation
                     return;
                 }
                 $span = $scope->context()->get(self::mainRequestSpan());
-                if (!$span instanceof SpanInterface || $span !== Span::fromContext($scope->context())) {
+                if (!$span instanceof SpanInterface) {
                     return;
                 }
-                $scope->detach();
+                self::detachScopesOf($span, self::mainRequestSpan());
 
                 $request = ($params[0] instanceof Request) ? $params[0] : null;
                 $response = ($params[1] instanceof Response) ? $params[1] : null;
@@ -205,9 +220,6 @@ final class SymfonyInstrumentation
 
                 $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE, $contentLength);
 
-                $prop = Globals::responsePropagator();
-                $prop->inject($response, ResponsePropagationSetter::instance(), $scope->context());
-
                 $span->end();
             }
         );
@@ -240,6 +252,26 @@ final class SymfonyInstrumentation
         static $key = null;
 
         return $key ??= Context::createKey(self::class . '::mainRequestSpan');
+    }
+
+    private static function handledSpan(): ContextKeyInterface
+    {
+        static $key = null;
+
+        return $key ??= Context::createKey(self::class . '::handledSpan');
+    }
+
+    /**
+     * Detaches the scope handle() attached for the span, and any scope the application left on top of it.
+     *
+     * A context made from the one handle() attached keeps the span under the key, so every scope from
+     * the top down to handle()'s own holds it, and the scope below handle()'s does not.
+     */
+    private static function detachScopesOf(SpanInterface $span, ContextKeyInterface $key): void
+    {
+        while (($scope = Context::storage()->scope()) !== null && $scope->context()->get($key) === $span) {
+            $scope->detach();
+        }
     }
 
     /**
