@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OpenTelemetry\Tests\Instrumentation\Symfony\tests\Integration;
 
 use OpenTelemetry\API\Trace\Span;
+use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Contrib\Propagation\TraceResponse\TraceResponsePropagator;
@@ -396,6 +397,33 @@ class SymfonyInstrumentationTest extends AbstractTest
         $span = $this->storage[0];
         $this->assertFalse($span->getParentContext()->isValid());
         $this->assertNotSame('00000000000000000000000000000001', $span->getTraceId());
+    }
+
+    public function test_traceresponse_is_on_the_response_before_terminate(): void
+    {
+        $kernel = $this->getHttpKernel(new EventDispatcher());
+        $request = new Request();
+
+        $response = $kernel->handle($request);
+
+        $this->assertCount(0, $this->storage);
+        $context = $request->attributes->get(SpanInterface::class)->getContext();
+        $this->assertSame(
+            sprintf('00-%s-%s-01', $context->getTraceId(), $context->getSpanId()),
+            $response->headers->get(TraceResponsePropagator::TRACERESPONSE)
+        );
+
+        $kernel->terminate($request, $response);
+        $this->assertCount(1, $this->storage);
+    }
+
+    public function test_traceresponse_is_not_set_on_a_sub_request_response(): void
+    {
+        $kernel = $this->getHttpKernel(new EventDispatcher());
+
+        $response = $kernel->handle(new Request(), HttpKernelInterface::SUB_REQUEST);
+
+        $this->assertFalse($response->headers->has(TraceResponsePropagator::TRACERESPONSE));
     }
 
     /**
