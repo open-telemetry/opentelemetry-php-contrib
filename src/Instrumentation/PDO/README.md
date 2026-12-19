@@ -51,12 +51,17 @@ statements from `PDO::prepare` only. Each value is the duration of the operation
 | `db.system.name` | Always |
 | `db.namespace` | When the DSN names the database |
 | `server.address`, `server.port` | When the DSN has them |
-| `db.response.status_code` | When the operation throws a `PDOException` with error information |
-| `error.type` | When the operation throws |
+| `db.response.status_code` | When the operation fails and PDO has error information |
+| `error.type` | When the operation fails |
 
-`db.response.status_code` is the driver's error code from `PDOException::$errorInfo`, or the SQLSTATE for
-PostgreSQL. `error.type` is the same value, or the exception's class name when there is none. Errors that PDO reports
-without throwing, in `PDO::ERRMODE_SILENT` or `PDO::ERRMODE_WARNING`, are recorded as successes.
+An operation fails when it throws, or when it returns `false` in `PDO::ERRMODE_SILENT` or `PDO::ERRMODE_WARNING`.
+`db.response.status_code` comes from the error information, `PDOException::$errorInfo` or `errorInfo()`:
+
+- the SQLSTATE for PostgreSQL
+- `ORA-` and the error number for Oracle, such as `ORA-00942`
+- the driver's error code for other databases, or the SQLSTATE when there is none
+
+`error.type` is the same value. Without error information, it is the exception's class name, or `_OTHER`.
 
 ### Turn metrics off
 

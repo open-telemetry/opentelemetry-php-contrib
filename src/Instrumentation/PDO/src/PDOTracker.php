@@ -109,7 +109,7 @@ final class PDOTracker
     /**
      * Mapping to known values
      *
-     * @link https://github.com/open-telemetry/opentelemetry-specification/blob/main/specification/trace/semantic_conventions/database.md#notes-and-well-known-identifiers-for-dbsystem
+     * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.36.0/docs/database/database-spans.md#notes-and-well-known-identifiers-for-dbsystemname
      * @param string|null $driverName
      * @return string
      */
@@ -119,9 +119,9 @@ final class PDOTracker
             'mysql' => 'mysql',
             'pgsql' => 'postgresql',
             'sqlite' => 'sqlite',
-            'sqlsrv' => 'mssql',
-            'oci' => 'oracle',
-            'ibm' => 'db2',
+            'sqlsrv' => 'microsoft.sql_server',
+            'oci' => 'oracle.db',
+            'ibm' => 'ibm.db2',
             default => 'other_sql',
         };
     }

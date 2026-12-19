@@ -7,6 +7,8 @@ namespace OpenTelemetry\Contrib\Instrumentation\PDO;
 use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Common\Time\ClockInterface;
 use OpenTelemetry\API\Instrumentation\CachedInstrumentation;
+use OpenTelemetry\API\Metrics\HistogramInterface;
+use OpenTelemetry\API\Metrics\MeterInterface;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanBuilderInterface;
 use OpenTelemetry\API\Trace\SpanKind;
@@ -25,6 +27,7 @@ use PDO;
 use PDOException;
 use PDOStatement;
 use Throwable;
+use WeakMap;
 
 /** @phan-file-suppress PhanUndeclaredClassMethod */
 class PDOInstrumentation
@@ -39,6 +42,9 @@ class PDOInstrumentation
         ServerAttributes::SERVER_ADDRESS => true,
         ServerAttributes::SERVER_PORT => true,
     ];
+
+    /** @var WeakMap<MeterInterface, HistogramInterface>|null */
+    private static ?WeakMap $durationHistograms = null;
 
     public static function register(): void
     {
@@ -126,11 +132,9 @@ class PDOInstrumentation
             PDO::class,
             'query',
             pre: static function (PDO $pdo, array $params, string $class, string $function, ?string $filename, ?int $lineno) use ($pdoTracker, $instrumentation) {
-                $start = Clock::getDefault()->now();
                 /** @psalm-suppress ArgumentTypeCoercion */
                 $builder = self::makeBuilder($instrumentation, 'PDO::query', $function, $class, $filename, $lineno)
-                    ->setSpanKind(SpanKind::KIND_CLIENT)
-                    ->setStartTimestamp($start);
+                    ->setSpanKind(SpanKind::KIND_CLIENT);
                 $query = $params[0] ?? null;
                 // The UTF-8 conversion is only for the (protobuf-safe) span attribute. It must
                 // not be assigned back to $query, which may be returned as the executed statement
@@ -141,13 +145,16 @@ class PDOInstrumentation
                     $builder->setAttribute(DbAttributes::DB_QUERY_TEXT, $displayQuery);
                 }
                 $parent = Context::getCurrent();
-                $span = $builder->startSpan();
+                $start = Clock::getDefault()->now();
+                $span = $builder->setStartTimestamp($start)->startSpan();
 
                 $attributes = $pdoTracker->trackedAttributesForPdo($pdo);
                 $span->setAttributes($attributes);
 
                 $scope = Context::storage()->attach($span->storeInContext($parent));
-                self::trackOperation($scope, $start, $attributes);
+                if ($class === PDO::class) {
+                    self::trackOperation($scope, $start, $attributes);
+                }
 
                 if (class_exists('OpenTelemetry\Contrib\SqlCommenter\SqlCommenter') && is_string($query)) {
                     if (array_key_exists(DbAttributes::DB_SYSTEM_NAME, $attributes)) {
@@ -178,8 +185,8 @@ class PDOInstrumentation
 
                 return [];
             },
-            post: static function (PDO $pdo, array $params, mixed $statement, ?Throwable $exception) use ($instrumentation) {
-                self::end($exception, $instrumentation);
+            post: static function (PDO $pdo, array $params, mixed $retval, ?Throwable $exception) use ($instrumentation) {
+                self::end($exception, $instrumentation, $retval === false ? $pdo->errorInfo() : null);
             }
         );
 
@@ -187,11 +194,9 @@ class PDOInstrumentation
             PDO::class,
             'exec',
             pre: static function (PDO $pdo, array $params, string $class, string $function, ?string $filename, ?int $lineno) use ($pdoTracker, $instrumentation) {
-                $start = Clock::getDefault()->now();
                 /** @psalm-suppress ArgumentTypeCoercion */
                 $builder = self::makeBuilder($instrumentation, 'PDO::exec', $function, $class, $filename, $lineno)
-                    ->setSpanKind(SpanKind::KIND_CLIENT)
-                    ->setStartTimestamp($start);
+                    ->setSpanKind(SpanKind::KIND_CLIENT);
                 $query = $params[0] ?? null;
                 // The UTF-8 conversion is only for the (protobuf-safe) span attribute. It must
                 // not be assigned back to $query, which may be returned as the executed statement
@@ -202,13 +207,16 @@ class PDOInstrumentation
                     $builder->setAttribute(DbAttributes::DB_QUERY_TEXT, $displayQuery);
                 }
                 $parent = Context::getCurrent();
-                $span = $builder->startSpan();
+                $start = Clock::getDefault()->now();
+                $span = $builder->setStartTimestamp($start)->startSpan();
 
                 $attributes = $pdoTracker->trackedAttributesForPdo($pdo);
                 $span->setAttributes($attributes);
 
                 $scope = Context::storage()->attach($span->storeInContext($parent));
-                self::trackOperation($scope, $start, $attributes);
+                if ($class === PDO::class) {
+                    self::trackOperation($scope, $start, $attributes);
+                }
 
                 if (class_exists('OpenTelemetry\Contrib\SqlCommenter\SqlCommenter') && is_string($query)) {
                     if (array_key_exists(DbAttributes::DB_SYSTEM_NAME, $attributes)) {
@@ -239,8 +247,8 @@ class PDOInstrumentation
 
                 return [];
             },
-            post: static function (PDO $pdo, array $params, mixed $statement, ?Throwable $exception) use ($instrumentation) {
-                self::end($exception, $instrumentation);
+            post: static function (PDO $pdo, array $params, mixed $retval, ?Throwable $exception) use ($instrumentation) {
+                self::end($exception, $instrumentation, $retval === false ? $pdo->errorInfo() : null);
             }
         );
 
@@ -368,22 +376,23 @@ class PDOInstrumentation
                     $attributes[DbAttributes::DB_QUERY_TEXT] = $statement->queryString;
                 }
 
-                $start = Clock::getDefault()->now();
                 /** @psalm-suppress ArgumentTypeCoercion */
                 $builder = self::makeBuilder($instrumentation, 'PDOStatement::execute', $function, $class, $filename, $lineno)
                     ->setSpanKind(SpanKind::KIND_CLIENT)
-                    ->setAttributes($attributes)
-                    ->setStartTimestamp($start);
+                    ->setAttributes($attributes);
                 if ($spanContext = $pdoTracker->getSpanForPreparedStatement($statement)) {
                     $builder->addLink($spanContext);
                 }
                 $parent = Context::getCurrent();
-                $span = $builder->startSpan();
+                $start = Clock::getDefault()->now();
+                $span = $builder->setStartTimestamp($start)->startSpan();
                 $scope = Context::storage()->attach($span->storeInContext($parent));
-                self::trackOperation($scope, $start, $attributes);
+                if ($class === PDOStatement::class) {
+                    self::trackOperation($scope, $start, $attributes);
+                }
             },
             post: static function (PDOStatement $statement, array $params, mixed $retval, ?Throwable $exception) use ($instrumentation) {
-                self::end($exception, $instrumentation);
+                self::end($exception, $instrumentation, $retval === false ? $statement->errorInfo() : null);
             }
         );
     }
@@ -402,7 +411,11 @@ class PDOInstrumentation
                     ->setAttribute(CodeAttributes::CODE_FILE_PATH, $filename)
                     ->setAttribute(CodeAttributes::CODE_LINE_NUMBER, $lineno);
     }
-    private static function end(?Throwable $exception, ?CachedInstrumentation $instrumentation = null): void
+    /**
+     * @param array|null $errorInfo set when the operation returned false, as it
+     *     does without throwing in PDO::ERRMODE_SILENT and PDO::ERRMODE_WARNING
+     */
+    private static function end(?Throwable $exception, ?CachedInstrumentation $instrumentation = null, ?array $errorInfo = null): void
     {
         $scope = Context::storage()->scope();
         if (!$scope) {
@@ -426,7 +439,7 @@ class PDOInstrumentation
         $span->end($end);
         /** @var array<non-empty-string, bool|int|float|string|array|null> $attributes */
         $attributes = $scope[self::OPERATION_ATTRIBUTES];
-        self::recordDuration($instrumentation, $end - $start, $attributes, $exception);
+        self::recordDuration($instrumentation, $end - $start, $attributes, $exception, $errorInfo);
     }
 
     /**
@@ -453,26 +466,44 @@ class PDOInstrumentation
         int $durationNanos,
         array $attributes,
         ?Throwable $exception,
+        ?array $errorInfo,
     ): void {
-        $histogram = $instrumentation->meter()->createHistogram(
+        $histogram = self::durationHistogram($instrumentation);
+        if (!$histogram->isEnabled()) {
+            return;
+        }
+
+        if ($exception !== null || $errorInfo !== null) {
+            if ($exception instanceof PDOException) {
+                $errorInfo = $exception->errorInfo;
+            }
+            $statusCode = $errorInfo !== null ? self::responseStatusCode($errorInfo, $attributes[DbAttributes::DB_SYSTEM_NAME] ?? null) : null;
+            if ($statusCode !== null) {
+                $attributes[DbAttributes::DB_RESPONSE_STATUS_CODE] = $statusCode;
+            }
+            $attributes[ErrorAttributes::ERROR_TYPE] = $statusCode ?? ($exception !== null ? $exception::class : ErrorAttributes::ERROR_TYPE_VALUE_OTHER);
+        }
+
+        $histogram->record($durationNanos / ClockInterface::NANOS_PER_SECOND, $attributes);
+    }
+
+    /**
+     * Kept per meter. Dropping the instrument releases its streams under an
+     * immediate staleness handler, and one instance kept for good would stay
+     * a no-op when the meter provider is set up after the first operation.
+     */
+    private static function durationHistogram(CachedInstrumentation $instrumentation): HistogramInterface
+    {
+        $meter = $instrumentation->meter();
+        /** @psalm-suppress PropertyTypeCoercion */
+        self::$durationHistograms ??= new WeakMap();
+
+        return self::$durationHistograms[$meter] ??= $meter->createHistogram(
             DbMetrics::DB_CLIENT_OPERATION_DURATION,
             's',
             'Duration of database client operations.',
             ['ExplicitBucketBoundaries' => [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10]],
         );
-        if (!$histogram->isEnabled()) {
-            return;
-        }
-
-        if ($exception !== null) {
-            $statusCode = self::responseStatusCode($exception, $attributes[DbAttributes::DB_SYSTEM_NAME] ?? null);
-            if ($statusCode !== null) {
-                $attributes[DbAttributes::DB_RESPONSE_STATUS_CODE] = $statusCode;
-            }
-            $attributes[ErrorAttributes::ERROR_TYPE] = $statusCode ?? $exception::class;
-        }
-
-        $histogram->record($durationNanos / ClockInterface::NANOS_PER_SECOND, $attributes);
     }
 
     /**
@@ -480,16 +511,17 @@ class PDOInstrumentation
      * driver codes, which are preferred when present.
      *
      * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.36.0/docs/database/sql.md
+     * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.36.0/docs/database/oracledb.md
      */
-    private static function responseStatusCode(Throwable $exception, mixed $system): ?string
+    private static function responseStatusCode(array $errorInfo, mixed $system): ?string
     {
-        if (!$exception instanceof PDOException || $exception->errorInfo === null) {
-            return null;
-        }
         /** @var mixed $sqlState */
-        $sqlState = $exception->errorInfo[0] ?? null;
+        $sqlState = $errorInfo[0] ?? null;
         /** @var mixed $driverCode */
-        $driverCode = $exception->errorInfo[1] ?? null;
+        $driverCode = $errorInfo[1] ?? null;
+        if ($system === 'oracle.db' && is_int($driverCode)) {
+            return sprintf('ORA-%05d', $driverCode);
+        }
         $code = $system === 'postgresql' ? $sqlState : ($driverCode ?? $sqlState);
 
         return is_int($code) || (is_string($code) && $code !== '') ? (string) $code : null;

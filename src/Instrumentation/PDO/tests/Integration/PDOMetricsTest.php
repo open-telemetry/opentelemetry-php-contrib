@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace OpenTelemetry\Tests\Instrumentation\PDO\Integration;
 
 use ArrayObject;
+use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Instrumentation\Configurator;
+use OpenTelemetry\API\Metrics\MeterProviderInterface;
 use OpenTelemetry\Context\ScopeInterface;
+use OpenTelemetry\SDK\Common\Attribute\Attributes;
+use OpenTelemetry\SDK\Common\Instrumentation\InstrumentationScopeFactory;
 use OpenTelemetry\SDK\Common\InstrumentationScope\Configurator as ScopeConfigurator;
 use OpenTelemetry\SDK\Metrics\Data\Histogram;
 use OpenTelemetry\SDK\Metrics\Data\HistogramDataPoint;
@@ -16,6 +20,9 @@ use OpenTelemetry\SDK\Metrics\MeterConfig;
 use OpenTelemetry\SDK\Metrics\MeterProvider;
 use OpenTelemetry\SDK\Metrics\MetricExporter\InMemoryExporter as InMemoryMetricExporter;
 use OpenTelemetry\SDK\Metrics\MetricReader\ExportingReader;
+use OpenTelemetry\SDK\Metrics\StalenessHandler\ImmediateStalenessHandlerFactory;
+use OpenTelemetry\SDK\Metrics\View\CriteriaViewRegistry;
+use OpenTelemetry\SDK\Resource\ResourceInfoFactory;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
 use OpenTelemetry\SDK\Trace\Sampler\AlwaysOffSampler;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
@@ -24,6 +31,8 @@ use OpenTelemetry\SDK\Trace\TracerProvider;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
 use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Metrics\DbMetrics;
+use OpenTelemetry\Tests\Instrumentation\PDO\Integration\Fixtures\PdoSubclass;
+use OpenTelemetry\Tests\Instrumentation\PDO\Integration\Fixtures\StatementSubclass;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
@@ -48,8 +57,12 @@ class PDOMetricsTest extends TestCase
         $this->scope?->detach();
     }
 
-    private function activate(?ScopeConfigurator $meterConfigurator = null, bool $sampled = true, bool $metrics = true): void
-    {
+    private function activate(
+        ?ScopeConfigurator $meterConfigurator = null,
+        bool $sampled = true,
+        bool $metrics = true,
+        ?MeterProviderInterface $meterProvider = null,
+    ): void {
         $this->scope?->detach();
 
         $tracerProvider = new TracerProvider(
@@ -58,7 +71,9 @@ class PDOMetricsTest extends TestCase
         );
         $configurator = Configurator::create()->withTracerProvider($tracerProvider);
 
-        if ($metrics) {
+        if ($meterProvider !== null) {
+            $configurator = $configurator->withMeterProvider($meterProvider);
+        } elseif ($metrics) {
             $builder = MeterProvider::builder()->addReader($this->metricReader);
             if ($meterConfigurator !== null) {
                 $builder->setConfigurator($meterConfigurator);
@@ -303,5 +318,86 @@ class PDOMetricsTest extends TestCase
         } finally {
             unlink($innerFile);
         }
+    }
+
+    public function test_subclass_overrides_are_recorded_once(): void
+    {
+        $this->activate();
+        $db = new PdoSubclass('sqlite::memory:');
+        $db->exec('CREATE TABLE technology (id INTEGER PRIMARY KEY, name VARCHAR(25) NOT NULL)');
+        $db->setAttribute(PDO::ATTR_STATEMENT_CLASS, [StatementSubclass::class]);
+        $this->durationPoints();
+
+        $db->exec("INSERT INTO technology (name) VALUES ('PHP')");
+        $db->query('SELECT * FROM technology');
+        $statement = $db->prepare('SELECT * FROM technology');
+        $this->assertInstanceOf(StatementSubclass::class, $statement);
+        $statement->execute();
+
+        $points = $this->durationPoints();
+        $this->assertCount(1, $points);
+        $this->assertSame(3, $points[0]->count);
+    }
+
+    /**
+     * @dataProvider errorModesWithoutExceptions
+     */
+    public function test_failure_without_exception_records_error_type(int $errorMode): void
+    {
+        $this->activate();
+        $db = $this->createDB();
+        $db->setAttribute(PDO::ATTR_ERRMODE, $errorMode);
+        $statement = $db->prepare('INSERT INTO technology (id, name) VALUES (1, NULL)');
+        $this->assertNotFalse($statement);
+        $this->durationPoints();
+
+        $this->assertFalse(@$db->query('SELECT * FROM missing'));
+        $this->assertFalse(@$db->exec('DELETE FROM missing'));
+        $this->assertFalse(@$statement->execute());
+
+        $byStatusCode = [];
+        foreach ($this->durationPoints() as $point) {
+            $byStatusCode[$point->attributes->get(DbAttributes::DB_RESPONSE_STATUS_CODE)] = $point;
+        }
+        ksort($byStatusCode);
+        $this->assertSame(['1', '19'], array_map('strval', array_keys($byStatusCode)));
+        $this->assertSame(2, $byStatusCode['1']->count);
+        $this->assertSame('1', $byStatusCode['1']->attributes->get(ErrorAttributes::ERROR_TYPE));
+        $this->assertSame(1, $byStatusCode['19']->count);
+        $this->assertSame('19', $byStatusCode['19']->attributes->get(ErrorAttributes::ERROR_TYPE));
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public function errorModesWithoutExceptions(): array
+    {
+        return [
+            'silent' => [PDO::ERRMODE_SILENT],
+            'warning' => [PDO::ERRMODE_WARNING],
+        ];
+    }
+
+    public function test_records_with_immediate_staleness(): void
+    {
+        $this->activate(meterProvider: new MeterProvider(
+            null,
+            ResourceInfoFactory::emptyResource(),
+            Clock::getDefault(),
+            Attributes::factory(),
+            new InstrumentationScopeFactory(Attributes::factory()),
+            [$this->metricReader],
+            new CriteriaViewRegistry(),
+            null,
+            new ImmediateStalenessHandlerFactory(),
+        ));
+        $db = $this->createDB();
+        $this->durationPoints();
+
+        $db->query('SELECT * FROM technology');
+
+        $points = $this->durationPoints();
+        $this->assertCount(1, $points);
+        $this->assertSame(1, $points[0]->count);
     }
 }

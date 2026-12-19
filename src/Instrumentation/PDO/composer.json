@@ -27,7 +27,7 @@
     "phpstan/phpstan-phpunit": "^2.0",
     "psalm/plugin-phpunit": "^0.19.2 || ^0.22",
     "open-telemetry/opentelemetry-sqlcommenter": "^0.3",
-    "open-telemetry/sdk": "^1.0",
+    "open-telemetry/sdk": "^1.1",
     "open-telemetry/test-utils": "^0.3.0",
     "phpunit/phpunit": "^9.5",
     "vimeo/psalm": "^6.4 || ^7.0"
