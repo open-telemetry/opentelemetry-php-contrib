@@ -6,6 +6,7 @@ namespace OpenTelemetry\Tests\Instrumentation\MongoDB\tests\Integration;
 
 use ArrayObject;
 use MongoDB\Driver\BulkWrite;
+use MongoDB\Driver\Command;
 use MongoDB\Driver\Exception\BulkWriteException;
 use MongoDB\Driver\Manager;
 use MongoDB\Driver\Query;
@@ -20,6 +21,7 @@ use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use PHPUnit\Framework\TestCase;
@@ -124,20 +126,25 @@ final class MongoDBInstrumentationTest extends TestCase
     public function test_mongodb_write_error_sets_error_status(): void
     {
         $manager = new Manager($this->uri);
-        $namespace = self::DATABASE_NAME . '.' . self::COLLECTION_NAME;
-
-        $bulk = new BulkWrite();
-        $bulk->delete([]);
-        $bulk->insert(['_id' => 1]);
-        $manager->executeBulkWrite($namespace, $bulk);
-
-        $bulk = new BulkWrite();
-        $bulk->insert(['_id' => 1]);
+        // A collection of its own, dropped afterwards, so the document it leaves cannot affect other tests.
+        $collection = 'write_errors';
+        $namespace = self::DATABASE_NAME . '.' . $collection;
 
         try {
+            $bulk = new BulkWrite();
+            $bulk->insert(['_id' => 1]);
             $manager->executeBulkWrite($namespace, $bulk);
-            self::fail('The duplicate key should have been rejected');
-        } catch (BulkWriteException) {
+
+            $bulk = new BulkWrite();
+            $bulk->insert(['_id' => 1]);
+
+            try {
+                $manager->executeBulkWrite($namespace, $bulk);
+                self::fail('The duplicate key should have been rejected');
+            } catch (BulkWriteException) {
+            }
+        } finally {
+            $manager->executeCommand(self::DATABASE_NAME, new Command(['drop' => $collection]));
         }
 
         $insertSpans = array_values(array_filter(
@@ -147,7 +154,13 @@ final class MongoDBInstrumentationTest extends TestCase
 
         self::assertCount(2, $insertSpans);
         self::assertSame(StatusCode::STATUS_UNSET, $insertSpans[0]->getStatus()->getCode());
-        self::assertSame(StatusCode::STATUS_ERROR, $insertSpans[1]->getStatus()->getCode());
-        self::assertStringContainsString('duplicate key', $insertSpans[1]->getStatus()->getDescription());
+        self::assertNull($insertSpans[0]->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
+
+        $rejected = $insertSpans[1];
+        self::assertSame(StatusCode::STATUS_ERROR, $rejected->getStatus()->getCode());
+        // The server's message names the duplicate key's value, so it is left out.
+        self::assertSame('1 write error', $rejected->getStatus()->getDescription());
+        self::assertSame('11000', $rejected->getAttributes()->get(DbAttributes::DB_RESPONSE_STATUS_CODE));
+        self::assertSame('11000', $rejected->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
     }
 }
