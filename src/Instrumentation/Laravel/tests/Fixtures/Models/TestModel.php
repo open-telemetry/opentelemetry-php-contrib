@@ -7,7 +7,6 @@ namespace OpenTelemetry\Tests\Contrib\Instrumentation\Laravel\Fixtures\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\Pivot;
 
 /**
  * @psalm-suppress UnusedClass
@@ -18,8 +17,8 @@ class TestModel extends Model
     protected $fillable = ['name'];
 
     /**
-     * @return HasMany<TestRelatedModel, $this>
-     * @psalm-suppress PossiblyUnusedMethod
+     * @return HasMany
+     * @psalm-suppress PossiblyUnusedMethod, MissingTemplateParam
      */
     public function relatedModels(): HasMany
     {
@@ -27,7 +26,7 @@ class TestModel extends Model
     }
 
     /**
-     * @return BelongsToMany<TestRelatedModel, $this, Pivot, 'pivot'>
+     * @return BelongsToMany
      * @psalm-suppress PossiblyUnusedMethod, MissingTemplateParam
      */
     public function pivotRelatedModels(): BelongsToMany

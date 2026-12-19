@@ -6,6 +6,7 @@ namespace OpenTelemetry\Contrib\Instrumentation\Laravel\Hooks\Illuminate\Databas
 
 use Illuminate\Database\Eloquent\Model as EloquentModel;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOneOrManyThrough;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Context as InstrumentationContext;
@@ -191,9 +192,9 @@ class Model implements Hook
      */
     private function hookRelationGet(HookManagerInterface $hookManager, TracerInterface $tracer): void
     {
-        $throughRelationClass = class_exists(HasOneOrManyThrough::class)
-            ? HasOneOrManyThrough::class
-            : \Illuminate\Database\Eloquent\Relations\HasManyThrough::class;
+        // `HasOneOrManyThrough` was added in Laravel 11; Laravel 10 defines `get()` on `HasManyThrough`.
+        /** @phan-suppress-next-line PhanUndeclaredClassReference */
+        $throughRelationClass = class_exists(HasOneOrManyThrough::class) ? HasOneOrManyThrough::class : HasManyThrough::class;
         foreach ([BelongsToMany::class, $throughRelationClass] as $relationClass) {
             /** @psalm-suppress ArgumentTypeCoercion,UnusedFunctionCall */
             $hookManager->hook(
