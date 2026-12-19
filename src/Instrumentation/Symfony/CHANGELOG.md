@@ -6,6 +6,16 @@ upgraders can check them in one place.
 
 ## Unreleased
 
+## 1.7.3 - 2026-12-19
+
+### Fixed
+
+- In a long-running worker (RoadRunner, FrankenPHP worker mode), a request with an unsampled `traceparent` no longer
+  leaves its context attached after `terminate()`. The next request without a `traceparent` was its child and wasn't
+  sampled, so after the first unsampled request the worker stopped tracing requests that didn't carry their own ([#814]).
+- With the `traceresponse` propagator configured, an unsampled request now gets a `traceresponse` header too, with
+  the sampled flag `00`. It got none before ([#814]).
+
 ## 1.7.2 - 2026-12-10
 
 ### Fixed
@@ -32,3 +42,4 @@ upgraders can check them in one place.
 See the [GitHub releases](https://github.com/opentelemetry-php/contrib-auto-symfony/releases).
 
 [#773]: https://github.com/open-telemetry/opentelemetry-php-contrib/pull/773
+[#814]: https://github.com/open-telemetry/opentelemetry-php-contrib/pull/814
