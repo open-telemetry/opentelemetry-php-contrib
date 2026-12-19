@@ -28,6 +28,10 @@ tool configs, don't need a fragment. If no fragment is needed, or a `CHANGELOG.m
 a typo, a maintainer adds the `skip-changelog` label. To run the check locally, use `make changelog`. The rules are in
 the [dev-tools README](https://github.com/opentelemetry-php/dev-tools#write-a-changelog-fragment).
 
+### Deprecating a package
+
+To propose deprecating a package, or to take over one that is being deprecated, see [MAINTENANCE.md](MAINTENANCE.md).
+
 ### Maintainers
 
 - [Bob Strecansky](https://github.com/bobstrecansky), Intuit
