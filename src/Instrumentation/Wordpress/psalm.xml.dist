@@ -28,5 +28,16 @@
                 <directory name="./src"/>
             </errorLevel>
         </UnusedClass>
+        <PossiblyUnusedParam>
+            <errorLevel type="suppress">
+                <file name="./tests/Integration/Fixtures/wordpress.php"/>
+            </errorLevel>
+        </PossiblyUnusedParam>
+        <PossiblyUnusedReturnValue>
+            <errorLevel type="suppress">
+                <file name="./tests/Integration/Fixtures/wordpress.php"/>
+            </errorLevel>
+        </PossiblyUnusedReturnValue>
+        <MissingOverrideAttribute errorLevel="suppress"/>
     </issueHandlers>
 </psalm>

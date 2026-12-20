@@ -7,3 +7,7 @@ parameters:
     paths:
         - src
         - tests
+    ignoreErrors:
+        -
+            message: '#^Constructor of class wpdb has an unused parameter#'
+            path: tests/Integration/Fixtures/wordpress.php
