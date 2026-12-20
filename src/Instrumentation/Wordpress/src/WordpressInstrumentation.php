@@ -117,7 +117,6 @@ class WordpressInstrumentation
                     ->startSpan();
                 Context::storage()->attach($span->storeInContext(Context::getCurrent()));
 
-                //register a shutdown function to end root span (@todo, ensure it runs _before_ tracer shuts down)
                 register_shutdown_function(function () use ($span) {
                     //@todo there could be other interesting settings from wordpress...
                     function_exists('is_admin') && $span->setAttribute('wp.is_admin', is_admin());
