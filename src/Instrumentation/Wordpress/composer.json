@@ -19,6 +19,7 @@
   },
   "require-dev": {
     "friendsofphp/php-cs-fixer": "^3",
+    "open-telemetry/sdk": "^1.8",
     "phan/phan": "^6.0",
     "php-http/mock-client": "*",
     "phpstan/phpstan": "^1.1",
@@ -38,6 +39,12 @@
   "autoload-dev": {
     "psr-4": {
       "OpenTelemetry\\Tests\\Instrumentation\\Wordpress\\": "tests/"
+    }
+  },
+  "config": {
+    "allow-plugins": {
+      "php-http/discovery": false,
+      "tbachert/spi": false
     }
   }
 }
