@@ -16,6 +16,7 @@ use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\API\Trace\TracerInterface;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\Contrib\Instrumentation\HttpConfig\HttpConfig;
 use OpenTelemetry\Contrib\Instrumentation\Wordpress\Configuration\WordpressConfiguration;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
@@ -28,6 +29,7 @@ use OpenTelemetry\SemConv\Attributes\UserAgentAttributes;
 use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
 use OpenTelemetry\SemConv\Version;
 use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Message\UriInterface;
 use Throwable;
 
 /**
@@ -48,6 +50,7 @@ class WordpressInstrumentation implements Instrumentation
             'io.opentelemetry.contrib.php.wordpress',
             schemaUrl: Version::VERSION_1_38_0->url(),
         );
+        $httpConfig = HttpConfig::fromConfigProperties($configuration);
 
         self::_hook($hookManager, $tracer, 'WP', 'main', 'WP.main');
         self::_hook($hookManager, $tracer, 'WP', 'init', 'WP.init');
@@ -101,25 +104,26 @@ class WordpressInstrumentation implements Instrumentation
         $hookManager->hook(
             class: null,
             function: 'wp_initial_constants',
-            preHook: static function () use ($tracer, $context) {
+            preHook: static function () use ($tracer, $context, $httpConfig) {
                 $factory = new Psr17Factory();
                 $request = (new ServerRequestCreator($factory, $factory, $factory, $factory))->fromGlobals();
                 $parent = $context->propagator->extract($request->getHeaders());
+                $uri = $httpConfig->sanitizer->sanitize($request->getUri());
                 $contentLength = $request->getHeaderLine('Content-Length');
 
                 $span = $tracer
                     ->spanBuilder(sprintf('%s %s', $request->getMethod(), self::getScriptNameFromRequest($request)))
                     ->setParent($parent)
                     ->setSpanKind(SpanKind::KIND_SERVER)
-                    ->setAttribute(UrlAttributes::URL_FULL, (string) $request->getUri())
-                    ->setAttribute(UrlAttributes::URL_SCHEME, $request->getUri()->getScheme())
-                    ->setAttribute(UrlAttributes::URL_PATH, $request->getUri()->getPath())
+                    ->setAttribute(UrlAttributes::URL_SCHEME, $uri->getScheme())
+                    ->setAttribute(UrlAttributes::URL_PATH, $uri->getPath())
+                    ->setAttribute(UrlAttributes::URL_QUERY, $uri->getQuery() !== '' ? $uri->getQuery() : null)
                     ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $request->getMethod())
                     ->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, $request->getProtocolVersion())
-                    ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $request->getHeaderLine('User-Agent'))
-                    ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, is_numeric($contentLength) ? (int) $contentLength : null)
-                    ->setAttribute(ServerAttributes::SERVER_ADDRESS, $request->getUri()->getHost())
-                    ->setAttribute(ServerAttributes::SERVER_PORT, $request->getUri()->getPort())
+                    ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $request->hasHeader('User-Agent') ? $request->getHeaderLine('User-Agent') : null)
+                    ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, $httpConfig->server->captureRequestBodySize && is_numeric($contentLength) ? (int) $contentLength : null)
+                    ->setAttribute(ServerAttributes::SERVER_ADDRESS, $uri->getHost() !== '' ? $uri->getHost() : null)
+                    ->setAttribute(ServerAttributes::SERVER_PORT, $uri->getHost() !== '' ? self::serverPort($uri) : null)
                     ->startSpan();
                 Context::storage()->attach($span->storeInContext(Context::getCurrent()));
 
@@ -205,5 +209,16 @@ class WordpressInstrumentation implements Instrumentation
     private static function getScriptNameFromRequest(ServerRequestInterface $request): string
     {
         return $request->getServerParams()['SCRIPT_NAME'] ?? '/';
+    }
+
+    /**
+     * PSR-7 drops the port when it is the scheme's default, but semconv wants it whenever
+     * `server.address` is set.
+     *
+     * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/http/http-spans.md#http-server-span
+     */
+    private static function serverPort(UriInterface $uri): int
+    {
+        return $uri->getPort() ?? ($uri->getScheme() === 'https' ? 443 : 80);
     }
 }

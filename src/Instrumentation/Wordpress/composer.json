@@ -11,7 +11,8 @@
   "require": {
     "php": "^8.2",
     "ext-opentelemetry": "*",
-    "open-telemetry/api": "^1.10",
+    "open-telemetry/api": "^1.14",
+    "open-telemetry/opentelemetry-config-http": "^0.7",
     "open-telemetry/sem-conv": "^1.38",
     "nyholm/psr7": "^1",
     "nyholm/psr7-server": "^1",

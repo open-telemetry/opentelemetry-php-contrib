@@ -11,6 +11,7 @@ use OpenTelemetry\Context\Context;
 use OpenTelemetry\SDK\Trace\ReadableSpanInterface;
 use OpenTelemetry\SDK\Trace\SpanDataInterface;
 use OpenTelemetry\TestUtils\TestState;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
 use RuntimeException;
@@ -52,16 +53,76 @@ class WordpressInstrumentationTest extends TestCase
         $this->assertSame('POST /index.php', $span->getName());
         $this->assertSame(SpanKind::KIND_SERVER, $span->getKind());
         $this->assertSame([
-            'url.full' => 'https://example.com:8443/blog/hello?p=1',
             'url.scheme' => 'https',
             'url.path' => '/blog/hello',
+            'url.query' => 'p=1',
             'http.request.method' => 'POST',
             'network.protocol.version' => '1.1',
             'user_agent.original' => 'test-agent',
-            'http.request.body.size' => 42,
             'server.address' => 'example.com',
             'server.port' => 8443,
         ], $span->getAttributes()->toArray());
+    }
+
+    /**
+     * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/registry/attributes/url.md#url-query
+     */
+    public function test_root_span_redacts_sensitive_query_values(): void
+    {
+        $_SERVER['QUERY_STRING'] = 'p=1&sig=secret';
+
+        $span = $this->startRootSpan();
+
+        $this->assertSame('p=1&sig=REDACTED', $span->getAttributes()->get('url.query'));
+    }
+
+    public function test_root_span_omits_url_query_without_one(): void
+    {
+        unset($_SERVER['QUERY_STRING']);
+
+        $span = $this->startRootSpan();
+
+        $this->assertArrayNotHasKey('url.query', $span->getAttributes()->toArray());
+    }
+
+    /**
+     * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/http/http-spans.md#setting-serveraddress-and-serverport-attributes
+     */
+    #[DataProvider('defaultPorts')]
+    public function test_root_span_uses_the_scheme_default_port(?string $https, int $port): void
+    {
+        $_SERVER['HTTP_HOST'] = 'example.com';
+        $_SERVER['HTTPS'] = $https;
+
+        $span = $this->startRootSpan();
+
+        $this->assertSame('example.com', $span->getAttributes()->get('server.address'));
+        $this->assertSame($port, $span->getAttributes()->get('server.port'));
+    }
+
+    public static function defaultPorts(): iterable
+    {
+        yield 'http' => [null, 80];
+        yield 'https' => ['on', 443];
+    }
+
+    public function test_root_span_omits_server_address_without_host(): void
+    {
+        unset($_SERVER['HTTP_HOST'], $_SERVER['SERVER_NAME'], $_SERVER['SERVER_ADDR']);
+
+        $span = $this->startRootSpan();
+
+        $this->assertArrayNotHasKey('server.address', $span->getAttributes()->toArray());
+        $this->assertArrayNotHasKey('server.port', $span->getAttributes()->toArray());
+    }
+
+    public function test_root_span_omits_user_agent_without_header(): void
+    {
+        unset($_SERVER['HTTP_USER_AGENT']);
+
+        $span = $this->startRootSpan();
+
+        $this->assertArrayNotHasKey('user_agent.original', $span->getAttributes()->toArray());
     }
 
     public function test_root_span_continues_the_incoming_trace(): void
@@ -74,9 +135,14 @@ class WordpressInstrumentationTest extends TestCase
         $this->assertSame('b7ad6b7169203331', $span->getParentSpanId());
     }
 
-    public function test_root_span_omits_body_size_without_content_length(): void
+    /**
+     * `http.request.body.size` is Opt-In on server spans.
+     *
+     * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/http/http-spans.md#http-server-span
+     */
+    public function test_root_span_omits_body_size_by_default(): void
     {
-        unset($_SERVER['CONTENT_LENGTH']);
+        $_SERVER['CONTENT_LENGTH'] = '42';
 
         $span = $this->startRootSpan();
 

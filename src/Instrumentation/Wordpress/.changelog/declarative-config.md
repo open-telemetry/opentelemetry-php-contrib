@@ -1,9 +1,17 @@
 ### Breaking changes
 
-- Requires PHP 8.2 and `open-telemetry/api` 1.10 or later.
+- Requires PHP 8.2 and `open-telemetry/api` 1.14 or later, and depends on `open-telemetry/opentelemetry-config-http`.
 - The instrumentation is registered by the SDK autoloader, so it needs `OTEL_PHP_AUTOLOAD_ENABLED=true`. Before, loading Composer's autoloader was enough.
 - `WordpressInstrumentation::register()` implements the `Instrumentation` interface, and is no longer static.
+- The server span no longer sets `url.full`, which the semantic conventions define for client spans only. Use `url.scheme`, `url.path` and `url.query`.
+- `http.request.body.size` is opt-in, as the semantic conventions require. Set `capture_request_body_size: true` under `instrumentation/development.php.http.server` to keep it.
 
 ### Added
 
 - Declarative configuration can turn the instrumentation off, with `enabled: false` under `instrumentation/development.php.wordpress`.
+
+### Fixed
+
+- The server span sets `url.query`, with the values of sensitive parameters such as `sig` replaced by `REDACTED`. A `sensitive_query_parameters` list in declarative configuration replaces the default list.
+- `server.port` is set to 80 or 443 from the scheme when the Host header has no port.
+- `user_agent.original` and `server.address` are left out, not set to an empty string, when the request has no User-Agent or Host header.

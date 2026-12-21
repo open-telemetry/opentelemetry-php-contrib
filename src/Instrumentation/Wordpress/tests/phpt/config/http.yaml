@@ -1,0 +1,18 @@
+file_format: "1.0"
+
+tracer_provider:
+  processors:
+    - simple:
+        exporter:
+          console:
+
+instrumentation/development:
+  general:
+    sanitization:
+      url:
+        sensitive_query_parameters:
+          - token
+  php:
+    http:
+      server:
+        capture_request_body_size: true
