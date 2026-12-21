@@ -10,6 +10,7 @@ final class WordpressConfiguration implements InstrumentationConfiguration
 {
     public function __construct(
         public readonly bool $enabled = true,
+        public readonly bool $captureDbQueryText = false,
     ) {
     }
 }

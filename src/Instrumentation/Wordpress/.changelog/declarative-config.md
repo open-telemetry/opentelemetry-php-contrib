@@ -5,6 +5,7 @@
 - `WordpressInstrumentation::register()` implements the `Instrumentation` interface, and is no longer static.
 - The server span no longer sets `url.full`, which the semantic conventions define for client spans only. Use `url.scheme`, `url.path` and `url.query`.
 - `http.request.body.size` is opt-in, as the semantic conventions require. Set `capture_request_body_size: true` under `instrumentation/development.php.http.server` to keep it.
+- `wpdb.query` spans no longer record `db.query.text` by default, because `wpdb::prepare()` puts the values into the query and the semantic conventions don't allow unsanitized text by default. Set `capture_db_query_text: true` under `instrumentation/development.php.wordpress` to keep it.
 
 ### Added
 
@@ -14,4 +15,5 @@
 
 - The server span sets `url.query`, with the values of sensitive parameters such as `sig` replaced by `REDACTED`. A `sensitive_query_parameters` list in declarative configuration replaces the default list.
 - `server.port` is set to 80 or 443 from the scheme when the Host header has no port.
+- The `wpdb.query`, `wpdb.db_connect` and `wpdb.close` spans set `db.system.name` to `mysql`.
 - `user_agent.original` and `server.address` are left out, not set to an empty string, when the request has no User-Agent or Host header.

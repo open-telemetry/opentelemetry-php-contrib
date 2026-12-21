@@ -60,8 +60,9 @@ class WordpressInstrumentation implements Instrumentation
         self::_hook($hookManager, $tracer, 'WP', 'handle_404', 'WP.handle_404');
         self::_hook($hookManager, $tracer, 'WP', 'register_globals', 'WP.register_globals');
         self::_hook($hookManager, $tracer, null, 'get_single_template', 'get_single_template');
-        self::_hook($hookManager, $tracer, 'wpdb', 'db_connect', 'wpdb.db_connect', SpanKind::KIND_CLIENT);
-        self::_hook($hookManager, $tracer, 'wpdb', 'close', 'wpdb.close', SpanKind::KIND_CLIENT);
+        $mysql = [DbAttributes::DB_SYSTEM_NAME => DbAttributes::DB_SYSTEM_NAME_VALUE_MYSQL];
+        self::_hook($hookManager, $tracer, 'wpdb', 'db_connect', 'wpdb.db_connect', SpanKind::KIND_CLIENT, $mysql);
+        self::_hook($hookManager, $tracer, 'wpdb', 'close', 'wpdb.close', SpanKind::KIND_CLIENT, $mysql);
 
         /**
          * Database class constructor
@@ -85,13 +86,15 @@ class WordpressInstrumentation implements Instrumentation
         /**
          * Create a span for every db query. This can get noisy, so could be turned off via config?
          */
+        $captureDbQueryText = $wordpressConfiguration->captureDbQueryText;
         $hookManager->hook(
             class: 'wpdb',
             function: 'query',
-            preHook: static function ($object, ?array $params, ?string $class, string $function, ?string $filename, ?int $lineno) use ($tracer) {
+            preHook: static function ($object, ?array $params, ?string $class, string $function, ?string $filename, ?int $lineno) use ($tracer, $captureDbQueryText) {
                 $span = self::builder($tracer, 'wpdb.query', $function, $class, $filename, $lineno)
                     ->setSpanKind(SpanKind::KIND_CLIENT)
-                    ->setAttribute(DbAttributes::DB_QUERY_TEXT, $params[0] ?? 'undefined')
+                    ->setAttribute(DbAttributes::DB_SYSTEM_NAME, DbAttributes::DB_SYSTEM_NAME_VALUE_MYSQL)
+                    ->setAttribute(DbAttributes::DB_QUERY_TEXT, $captureDbQueryText ? ($params[0] ?? 'undefined') : null)
                     ->startSpan();
                 Context::storage()->attach($span->storeInContext(Context::getCurrent()));
             },
@@ -155,14 +158,15 @@ class WordpressInstrumentation implements Instrumentation
      * Simple generic hook function which starts and ends a minimal span
      * @psalm-param SpanKind::KIND_* $spanKind
      */
-    private static function _hook(HookManagerInterface $hookManager, TracerInterface $tracer, ?string $class, string $function, string $name, int $spanKind = SpanKind::KIND_INTERNAL): void
+    private static function _hook(HookManagerInterface $hookManager, TracerInterface $tracer, ?string $class, string $function, string $name, int $spanKind = SpanKind::KIND_INTERNAL, array $attributes = []): void
     {
         $hookManager->hook(
             class: $class,
             function: $function,
-            preHook: static function ($object, ?array $params, ?string $class, string $function, ?string $filename, ?int $lineno) use ($tracer, $name, $spanKind) {
+            preHook: static function ($object, ?array $params, ?string $class, string $function, ?string $filename, ?int $lineno) use ($tracer, $name, $spanKind, $attributes) {
                 $span = self::builder($tracer, $name, $function, $class, $filename, $lineno)
                     ->setSpanKind($spanKind)
+                    ->setAttributes($attributes)
                     ->startSpan();
                 Context::storage()->attach($span->storeInContext(Context::getCurrent()));
             },

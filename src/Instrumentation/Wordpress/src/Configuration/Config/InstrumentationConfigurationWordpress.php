@@ -21,6 +21,7 @@ final class InstrumentationConfigurationWordpress implements ComponentProvider
     /**
      * @param array{
      *     enabled?: bool,
+     *     capture_db_query_text?: bool,
      * } $properties
      */
     #[Override]
@@ -28,14 +29,18 @@ final class InstrumentationConfigurationWordpress implements ComponentProvider
     {
         return new WordpressConfiguration(
             enabled: $properties['enabled'] ?? true,
+            captureDbQueryText: $properties['capture_db_query_text'] ?? false,
         );
     }
 
     #[Override]
     public function getConfig(ComponentProviderRegistry $registry, NodeBuilder $builder): ArrayNodeDefinition
     {
-        return $builder
-            ->arrayNode('wordpress')
-            ->canBeDisabled();
+        $node = $builder->arrayNode('wordpress')->canBeDisabled();
+        $node
+            ->children()
+                ->booleanNode('capture_db_query_text')->defaultFalse();
+
+        return $node;
     }
 }

@@ -236,15 +236,20 @@ class WordpressInstrumentationTest extends TestCase
         $this->assertSame($construct->getSpanId(), $connect->getParentSpanId());
     }
 
-    public function test_wpdb_query_is_a_client_span_with_the_query_text(): void
+    /**
+     * `wpdb::prepare()` puts the values into the query text, so it isn't collected by default.
+     *
+     * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/database/database-spans.md#sanitization-of-dbquerytext
+     */
+    public function test_wpdb_query_is_a_client_span_without_the_query_text_by_default(): void
     {
         $wpdb = new \wpdb('user', 'secret', 'wordpress', 'localhost');
-        $wpdb->query('SELECT 1');
+        $wpdb->query("SELECT * FROM wp_users WHERE user_login = 'admin'");
 
         $span = $this->exportedSpan('wpdb.query');
 
         $this->assertSame(SpanKind::KIND_CLIENT, $span->getKind());
-        $this->assertSame('SELECT 1', $span->getAttributes()->get('db.query.text'));
+        $this->assertArrayNotHasKey('db.query.text', $span->getAttributes()->toArray());
     }
 
     public function test_wpdb_close_is_a_client_span(): void
@@ -253,6 +258,20 @@ class WordpressInstrumentationTest extends TestCase
         $wpdb->close();
 
         $this->assertSame(SpanKind::KIND_CLIENT, $this->exportedSpan('wpdb.close')->getKind());
+    }
+
+    /**
+     * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/database/mysql.md#spans
+     */
+    public function test_wpdb_client_spans_set_the_database_system(): void
+    {
+        $wpdb = new \wpdb('user', 'secret', 'wordpress', 'localhost');
+        $wpdb->query('SELECT 1');
+        $wpdb->close();
+
+        foreach (['wpdb.db_connect', 'wpdb.query', 'wpdb.close'] as $name) {
+            $this->assertSame('mysql', $this->exportedSpan($name)->getAttributes()->get('db.system.name'), $name);
+        }
     }
 
     private function exportedSpan(string $name): SpanDataInterface
