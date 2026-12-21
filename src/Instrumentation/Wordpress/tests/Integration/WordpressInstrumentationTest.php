@@ -65,6 +65,32 @@ class WordpressInstrumentationTest extends TestCase
     }
 
     /**
+     * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/registry/attributes/http.md#http-request-method
+     * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/http/http-spans.md#name
+     */
+    public function test_root_span_reports_an_unknown_method_as_other(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'FOOBAR';
+        $_SERVER['SCRIPT_NAME'] = '/index.php';
+
+        $span = $this->startRootSpan();
+
+        $this->assertSame('HTTP /index.php', $span->getName());
+        $this->assertSame('_OTHER', $span->getAttributes()->get('http.request.method'));
+        $this->assertSame('FOOBAR', $span->getAttributes()->get('http.request.method_original'));
+    }
+
+    public function test_root_span_omits_the_original_method_when_it_is_known(): void
+    {
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+
+        $span = $this->startRootSpan();
+
+        $this->assertSame('GET', $span->getAttributes()->get('http.request.method'));
+        $this->assertArrayNotHasKey('http.request.method_original', $span->getAttributes()->toArray());
+    }
+
+    /**
      * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.38.0/docs/registry/attributes/url.md#url-query
      */
     public function test_root_span_redacts_sensitive_query_values(): void

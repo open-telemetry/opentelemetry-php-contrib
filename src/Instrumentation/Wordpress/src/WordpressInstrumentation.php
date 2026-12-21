@@ -12,6 +12,7 @@ use OpenTelemetry\API\Instrumentation\AutoInstrumentation\HookManagerInterface;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Instrumentation;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanBuilderInterface;
+use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\API\Trace\TracerInterface;
@@ -51,6 +52,20 @@ class WordpressInstrumentation implements Instrumentation
             schemaUrl: Version::VERSION_1_38_0->url(),
         );
         $httpConfig = HttpConfig::fromConfigProperties($configuration);
+
+        // The root span ends after WordPress's shutdown action, which wp-settings.php registers
+        // after wp_initial_constants(), and before the SDK flushes. The SDK queues its shutdown
+        // again when shutdown starts, to run last. This runs before it, as the SDK isn't built
+        // yet, so the end of the root span is queued ahead of the SDK's.
+        /** @var SpanInterface|null $rootSpan set by the wp_initial_constants hook */
+        $rootSpan = null;
+        register_shutdown_function(static function () use (&$rootSpan): void {
+            register_shutdown_function(static function () use (&$rootSpan): void {
+                if ($rootSpan instanceof SpanInterface) {
+                    self::endRootSpan($rootSpan);
+                }
+            });
+        });
 
         self::_hook($hookManager, $tracer, 'WP', 'main', 'WP.main');
         self::_hook($hookManager, $tracer, 'WP', 'init', 'WP.init');
@@ -107,21 +122,23 @@ class WordpressInstrumentation implements Instrumentation
         $hookManager->hook(
             class: null,
             function: 'wp_initial_constants',
-            preHook: static function () use ($tracer, $context, $httpConfig) {
+            preHook: static function () use ($tracer, $context, $httpConfig, &$rootSpan) {
                 $factory = new Psr17Factory();
                 $request = (new ServerRequestCreator($factory, $factory, $factory, $factory))->fromGlobals();
                 $parent = $context->propagator->extract($request->getHeaders());
                 $uri = $httpConfig->sanitizer->sanitize($request->getUri());
                 $contentLength = $request->getHeaderLine('Content-Length');
+                $method = in_array($request->getMethod(), $httpConfig->knownHttpMethods, true) ? $request->getMethod() : null;
 
                 $span = $tracer
-                    ->spanBuilder(sprintf('%s %s', $request->getMethod(), self::getScriptNameFromRequest($request)))
+                    ->spanBuilder(sprintf('%s %s', $method ?? 'HTTP', self::getScriptNameFromRequest($request)))
                     ->setParent($parent)
                     ->setSpanKind(SpanKind::KIND_SERVER)
                     ->setAttribute(UrlAttributes::URL_SCHEME, $uri->getScheme())
                     ->setAttribute(UrlAttributes::URL_PATH, $uri->getPath())
                     ->setAttribute(UrlAttributes::URL_QUERY, $uri->getQuery() !== '' ? $uri->getQuery() : null)
-                    ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $request->getMethod())
+                    ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $method ?? HttpAttributes::HTTP_REQUEST_METHOD_VALUE_OTHER)
+                    ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD_ORIGINAL, $method === null ? $request->getMethod() : null)
                     ->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, $request->getProtocolVersion())
                     ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $request->hasHeader('User-Agent') ? $request->getHeaderLine('User-Agent') : null)
                     ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, $httpConfig->server->captureRequestBodySize && is_numeric($contentLength) ? (int) $contentLength : null)
@@ -129,27 +146,7 @@ class WordpressInstrumentation implements Instrumentation
                     ->setAttribute(ServerAttributes::SERVER_PORT, $uri->getHost() !== '' ? self::serverPort($uri) : null)
                     ->startSpan();
                 Context::storage()->attach($span->storeInContext(Context::getCurrent()));
-
-                register_shutdown_function(function () use ($span) {
-                    //@todo there could be other interesting settings from wordpress...
-                    function_exists('is_admin') && $span->setAttribute('wp.is_admin', is_admin());
-
-                    $statusCode = http_response_code();
-                    if (is_int($statusCode)) {
-                        $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_STATUS_CODE, $statusCode);
-                        if ($statusCode >= 500) {
-                            $span->setAttribute(ErrorAttributes::ERROR_TYPE, (string) $statusCode);
-                            $span->setStatus(StatusCode::STATUS_ERROR);
-                        }
-                    }
-
-                    $span->end();
-                    $scope = Context::storage()->scope();
-                    if (!$scope) {
-                        return;
-                    }
-                    $scope->detach();
-                });
+                $rootSpan = $span;
             }
         );
     }
@@ -208,6 +205,24 @@ class WordpressInstrumentation implements Instrumentation
         }
 
         $span->end();
+    }
+
+    private static function endRootSpan(SpanInterface $span): void
+    {
+        //@todo there could be other interesting settings from wordpress...
+        function_exists('is_admin') && $span->setAttribute('wp.is_admin', is_admin());
+
+        $statusCode = http_response_code();
+        if (is_int($statusCode)) {
+            $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_STATUS_CODE, $statusCode);
+            if ($statusCode >= 500) {
+                $span->setAttribute(ErrorAttributes::ERROR_TYPE, (string) $statusCode);
+                $span->setStatus(StatusCode::STATUS_ERROR);
+            }
+        }
+
+        $span->end();
+        Context::storage()->scope()?->detach();
     }
 
     private static function getScriptNameFromRequest(ServerRequestInterface $request): string

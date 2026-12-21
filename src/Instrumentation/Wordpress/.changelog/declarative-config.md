@@ -15,5 +15,7 @@
 
 - The server span sets `url.query`, with the values of sensitive parameters such as `sig` replaced by `REDACTED`. A `sensitive_query_parameters` list in declarative configuration replaces the default list.
 - `server.port` is set to 80 or 443 from the scheme when the Host header has no port.
+- A request method outside the known list is recorded as `_OTHER`, with the method in `http.request.method_original`, and the span name starts with `HTTP`. The list comes from `open-telemetry/opentelemetry-config-http`.
+- The server span ends after WordPress's `shutdown` action, so spans from shutdown callbacks belong to the request's trace.
 - The `wpdb.query`, `wpdb.db_connect` and `wpdb.close` spans set `db.system.name` to `mysql`.
 - `user_agent.original` and `server.address` are left out, not set to an empty string, when the request has no User-Agent or Host header.
