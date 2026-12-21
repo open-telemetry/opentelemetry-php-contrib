@@ -6,6 +6,7 @@ namespace OpenTelemetry\Contrib\Instrumentation\Wordpress;
 
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7Server\ServerRequestCreator;
+use OpenTelemetry\API\Behavior\LogsMessagesTrait;
 use OpenTelemetry\API\Configuration\ConfigProperties;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Context as InstrumentationContext;
 use OpenTelemetry\API\Instrumentation\AutoInstrumentation\HookManagerInterface;
@@ -29,7 +30,6 @@ use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use OpenTelemetry\SemConv\Attributes\UserAgentAttributes;
 use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
 use OpenTelemetry\SemConv\Version;
-use Psr\Http\Message\ServerRequestInterface;
 use Psr\Http\Message\UriInterface;
 use Throwable;
 
@@ -38,12 +38,19 @@ use Throwable;
  */
 class WordpressInstrumentation implements Instrumentation
 {
+    use LogsMessagesTrait;
+
     public const NAME = 'wordpress';
 
     public function register(HookManagerInterface $hookManager, ConfigProperties $configuration, InstrumentationContext $context): void
     {
         $wordpressConfiguration = $configuration->get(WordpressConfiguration::class) ?? new WordpressConfiguration();
         if (!$wordpressConfiguration->enabled) {
+            return;
+        }
+        if (!extension_loaded('opentelemetry')) {
+            self::logWarning('The opentelemetry extension must be loaded in order to autoload the OpenTelemetry Wordpress auto-instrumentation');
+
             return;
         }
 
@@ -131,7 +138,7 @@ class WordpressInstrumentation implements Instrumentation
                 $method = in_array($request->getMethod(), $httpConfig->knownHttpMethods, true) ? $request->getMethod() : null;
 
                 $span = $tracer
-                    ->spanBuilder(sprintf('%s %s', $method ?? 'HTTP', self::getScriptNameFromRequest($request)))
+                    ->spanBuilder($method ?? 'HTTP')
                     ->setParent($parent)
                     ->setSpanKind(SpanKind::KIND_SERVER)
                     ->setAttribute(UrlAttributes::URL_SCHEME, $uri->getScheme())
@@ -223,11 +230,6 @@ class WordpressInstrumentation implements Instrumentation
 
         $span->end();
         Context::storage()->scope()?->detach();
-    }
-
-    private static function getScriptNameFromRequest(ServerRequestInterface $request): string
-    {
-        return $request->getServerParams()['SCRIPT_NAME'] ?? '/';
     }
 
     /**

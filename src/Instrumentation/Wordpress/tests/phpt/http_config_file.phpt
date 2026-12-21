@@ -10,7 +10,6 @@ OTEL_PHP_AUTOLOAD_ENABLED=true
 putenv('OTEL_CONFIG_FILE=' . __DIR__ . '/config/http.yaml');
 
 $_SERVER['REQUEST_METHOD'] = 'POST';
-$_SERVER['SCRIPT_NAME'] = '/index.php';
 $_SERVER['QUERY_STRING'] = 'p=1&token=abc&sig=xyz';
 $_SERVER['CONTENT_LENGTH'] = '42';
 
@@ -22,7 +21,7 @@ wp_initial_constants();
 --EXPECTF--
 [
     {
-        "name": "POST \/index.php",
+        "name": "POST",
 %A
             "url.query": "p=1&token=REDACTED&sig=xyz",
 %A

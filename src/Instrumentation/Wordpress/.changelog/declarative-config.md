@@ -3,6 +3,7 @@
 - Requires PHP 8.2 and `open-telemetry/api` 1.14 or later, and depends on `open-telemetry/opentelemetry-config-http`.
 - The instrumentation is registered by the SDK autoloader, so it needs `OTEL_PHP_AUTOLOAD_ENABLED=true`. Before, loading Composer's autoloader was enough.
 - `WordpressInstrumentation::register()` implements the `Instrumentation` interface, and is no longer static.
+- The server span is named after the request method, such as `GET`, not `GET /index.php`. The semantic conventions don't allow a path or script name in the span name, and WordPress has no route template to use.
 - The server span no longer sets `url.full`, which the semantic conventions define for client spans only. Use `url.scheme`, `url.path` and `url.query`.
 - `http.request.body.size` is opt-in, as the semantic conventions require. Set `capture_request_body_size: true` under `instrumentation/development.php.http.server` to keep it.
 - `wpdb.query` spans no longer record `db.query.text` by default, because `wpdb::prepare()` puts the values into the query and the semantic conventions don't allow unsanitized text by default. Set `capture_db_query_text: true` under `instrumentation/development.php.wordpress` to keep it.
@@ -10,6 +11,10 @@
 ### Added
 
 - Declarative configuration can turn the instrumentation off, with `enabled: false` under `instrumentation/development.php.wordpress`.
+
+### Changed
+
+- A missing ext-opentelemetry is reported in the SDK's internal log, which `OTEL_LOG_LEVEL` and `OTEL_PHP_LOG_DESTINATION` control, instead of with `trigger_error()`. An application's error handler no longer sees it.
 
 ### Fixed
 

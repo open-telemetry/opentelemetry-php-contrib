@@ -16,7 +16,6 @@ OTEL_PHP_TRACES_PROCESSOR=batch
 use OpenTelemetry\API\Trace\Span;
 
 $_SERVER['REQUEST_METHOD'] = 'GET';
-$_SERVER['SCRIPT_NAME'] = '/index.php';
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 require dirname(__DIR__) . '/Integration/Fixtures/wordpress.php';
@@ -31,6 +30,6 @@ register_shutdown_function(static function (): void {
 bool(true)
 [
     {
-        "name": "GET \/index.php",
+        "name": "GET",
 %A
 ]

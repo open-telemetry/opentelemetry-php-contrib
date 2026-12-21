@@ -14,7 +14,6 @@ OTEL_PHP_TRACES_PROCESSOR=batch
 --FILE--
 <?php
 $_SERVER['REQUEST_METHOD'] = 'GET';
-$_SERVER['SCRIPT_NAME'] = '/index.php';
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 require dirname(__DIR__) . '/Integration/Fixtures/wordpress.php';
@@ -38,6 +37,6 @@ $wp->main();
 %A
         "name": "WP.main",
 %A
-        "name": "GET \/index.php",
+        "name": "GET",
 %A
 ]

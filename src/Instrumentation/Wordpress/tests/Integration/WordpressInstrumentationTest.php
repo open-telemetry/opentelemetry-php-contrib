@@ -40,7 +40,6 @@ class WordpressInstrumentationTest extends TestCase
             'REQUEST_METHOD' => 'POST',
             'REQUEST_URI' => '/blog/hello?p=1',
             'QUERY_STRING' => 'p=1',
-            'SCRIPT_NAME' => '/index.php',
             'SERVER_PROTOCOL' => 'HTTP/1.1',
             'HTTPS' => 'on',
             'HTTP_HOST' => 'example.com:8443',
@@ -50,7 +49,7 @@ class WordpressInstrumentationTest extends TestCase
 
         $span = $this->startRootSpan();
 
-        $this->assertSame('POST /index.php', $span->getName());
+        $this->assertSame('POST', $span->getName());
         $this->assertSame(SpanKind::KIND_SERVER, $span->getKind());
         $this->assertSame([
             'url.scheme' => 'https',
@@ -71,11 +70,10 @@ class WordpressInstrumentationTest extends TestCase
     public function test_root_span_reports_an_unknown_method_as_other(): void
     {
         $_SERVER['REQUEST_METHOD'] = 'FOOBAR';
-        $_SERVER['SCRIPT_NAME'] = '/index.php';
 
         $span = $this->startRootSpan();
 
-        $this->assertSame('HTTP /index.php', $span->getName());
+        $this->assertSame('HTTP', $span->getName());
         $this->assertSame('_OTHER', $span->getAttributes()->get('http.request.method'));
         $this->assertSame('FOOBAR', $span->getAttributes()->get('http.request.method_original'));
     }
@@ -298,6 +296,36 @@ class WordpressInstrumentationTest extends TestCase
         foreach (['wpdb.db_connect', 'wpdb.query', 'wpdb.close'] as $name) {
             $this->assertSame('mysql', $this->exportedSpan($name)->getAttributes()->get('db.system.name'), $name);
         }
+    }
+
+    /**
+     * Without the extension the SDK falls back to a hook manager that does nothing, so a
+     * missing extension would otherwise go unnoticed. The warning goes to the SDK's internal
+     * log, not to the application's error handler, which may turn a PHP warning into an
+     * exception or print it into the page. `php -n` loads no php.ini, so no extension other
+     * than the built-in ones.
+     */
+    public function test_logs_a_warning_when_the_extension_is_not_loaded(): void
+    {
+        $autoload = var_export(dirname(__DIR__, 2) . '/vendor/autoload.php', true);
+        $process = proc_open(
+            [PHP_BINARY, '-n', '-r', "require {$autoload};"],
+            [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $pipes,
+            null,
+            [
+                'OTEL_PHP_AUTOLOAD_ENABLED' => 'true',
+                'OTEL_TRACES_EXPORTER' => 'none',
+                'OTEL_METRICS_EXPORTER' => 'none',
+                'OTEL_LOGS_EXPORTER' => 'none',
+            ],
+        );
+        $this->assertIsResource($process);
+        $output = (string) stream_get_contents($pipes[1]) . (string) stream_get_contents($pipes[2]);
+        proc_close($process);
+
+        $this->assertStringContainsString('[warning] The opentelemetry extension must be loaded', $output);
+        $this->assertStringNotContainsString('Warning:', $output);
     }
 
     private function exportedSpan(string $name): SpanDataInterface
