@@ -1,13 +1,14 @@
 --TEST--
 The root span leaves the status unset for a 4xx response
+--ENV--
+OTEL_PHP_AUTOLOAD_ENABLED=true
+OTEL_TRACES_EXPORTER=console
+OTEL_METRICS_EXPORTER=none
+OTEL_LOGS_EXPORTER=none
+OTEL_PHP_DETECTORS=none
+OTEL_PHP_TRACES_PROCESSOR=batch
 --FILE--
 <?php
-putenv('OTEL_PHP_AUTOLOAD_ENABLED=true');
-putenv('OTEL_TRACES_EXPORTER=console');
-putenv('OTEL_METRICS_EXPORTER=none');
-putenv('OTEL_LOGS_EXPORTER=none');
-putenv('OTEL_PHP_DETECTORS=none');
-
 $_SERVER['REQUEST_METHOD'] = 'GET';
 $_SERVER['SCRIPT_NAME'] = '/index.php';
 

@@ -4,19 +4,13 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Tests\Instrumentation\Wordpress\Integration;
 
-use ArrayObject;
-use OpenTelemetry\API\Instrumentation\Configurator;
-use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
-use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\SDK\Trace\ReadableSpanInterface;
 use OpenTelemetry\SDK\Trace\SpanDataInterface;
-use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
-use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
-use OpenTelemetry\SDK\Trace\TracerProvider;
+use OpenTelemetry\TestUtils\TestState;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
 use RuntimeException;
@@ -25,30 +19,18 @@ require_once __DIR__ . '/Fixtures/wordpress.php';
 
 class WordpressInstrumentationTest extends TestCase
 {
-    private ScopeInterface $scope;
-    private ArrayObject $storage;
+    use TestState;
+
     private array $server;
 
     public function setUp(): void
     {
         $this->server = $_SERVER;
-        $this->storage = new ArrayObject();
-        $tracerProvider = new TracerProvider(
-            new SimpleSpanProcessor(
-                new InMemoryExporter($this->storage)
-            )
-        );
-
-        $this->scope = Configurator::create()
-            ->withTracerProvider($tracerProvider)
-            ->withPropagator(TraceContextPropagator::getInstance())
-            ->activate();
     }
 
     public function tearDown(): void
     {
         $_SERVER = $this->server;
-        $this->scope->detach();
     }
 
     public function test_root_span_describes_the_request(): void
@@ -132,7 +114,7 @@ class WordpressInstrumentationTest extends TestCase
 
         $this->assertSame(
             [...$steps, 'WP.main'],
-            array_map(static fn (SpanDataInterface $span) => $span->getName(), $this->storage->getArrayCopy()),
+            array_map(static fn (SpanDataInterface $span) => $span->getName(), $this->spanStorage->getArrayCopy()),
         );
         foreach ($steps as $name) {
             $span = $this->exportedSpan($name);
@@ -143,7 +125,7 @@ class WordpressInstrumentationTest extends TestCase
 
     public function test_get_single_template_is_a_span(): void
     {
-        \get_single_template();
+        $this->assertSame('single.php', \get_single_template());
 
         $span = $this->exportedSpan('get_single_template');
 
@@ -209,7 +191,7 @@ class WordpressInstrumentationTest extends TestCase
 
     private function exportedSpan(string $name): SpanDataInterface
     {
-        foreach ($this->storage as $span) {
+        foreach ($this->spanStorage as $span) {
             if ($span->getName() === $name) {
                 return $span;
             }

@@ -14,7 +14,7 @@ function wp_initial_constants(): void
 
 function get_single_template(): string
 {
-    return '';
+    return 'single.php';
 }
 
 class WP
@@ -67,11 +67,13 @@ class wpdb
         return true;
     }
 
+    /** @phpstan-impure */
     public function query(string $query): int|bool
     {
         return 0;
     }
 
+    /** @phpstan-impure */
     public function close(): bool
     {
         return true;

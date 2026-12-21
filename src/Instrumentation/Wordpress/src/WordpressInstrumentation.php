@@ -6,14 +6,17 @@ namespace OpenTelemetry\Contrib\Instrumentation\Wordpress;
 
 use Nyholm\Psr7\Factory\Psr17Factory;
 use Nyholm\Psr7Server\ServerRequestCreator;
-use OpenTelemetry\API\Globals;
-use OpenTelemetry\API\Instrumentation\CachedInstrumentation;
+use OpenTelemetry\API\Configuration\ConfigProperties;
+use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Context as InstrumentationContext;
+use OpenTelemetry\API\Instrumentation\AutoInstrumentation\HookManagerInterface;
+use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Instrumentation;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanBuilderInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\API\Trace\TracerInterface;
 use OpenTelemetry\Context\Context;
-use function OpenTelemetry\Instrumentation\hook;
+use OpenTelemetry\Contrib\Instrumentation\Wordpress\Configuration\WordpressConfiguration;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
 use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
@@ -30,44 +33,48 @@ use Throwable;
 /**
  * @phan-file-suppress PhanUndeclaredFunction
  */
-class WordpressInstrumentation
+class WordpressInstrumentation implements Instrumentation
 {
     public const NAME = 'wordpress';
 
-    public static function register(): void
+    public function register(HookManagerInterface $hookManager, ConfigProperties $configuration, InstrumentationContext $context): void
     {
-        $instrumentation = new CachedInstrumentation(
+        $wordpressConfiguration = $configuration->get(WordpressConfiguration::class) ?? new WordpressConfiguration();
+        if (!$wordpressConfiguration->enabled) {
+            return;
+        }
+
+        $tracer = $context->tracerProvider->getTracer(
             'io.opentelemetry.contrib.php.wordpress',
-            null,
-            Version::VERSION_1_38_0->url(),
+            schemaUrl: Version::VERSION_1_38_0->url(),
         );
 
-        self::_hook($instrumentation, 'WP', 'main', 'WP.main');
-        self::_hook($instrumentation, 'WP', 'init', 'WP.init');
-        self::_hook($instrumentation, 'WP', 'parse_request', 'WP.parse_request');
-        self::_hook($instrumentation, 'WP', 'send_headers', 'WP.send_headers');
-        self::_hook($instrumentation, 'WP', 'query_posts', 'WP.query_posts');
-        self::_hook($instrumentation, 'WP', 'handle_404', 'WP.handle_404');
-        self::_hook($instrumentation, 'WP', 'register_globals', 'WP.register_globals');
-        self::_hook($instrumentation, null, 'get_single_template', 'get_single_template');
-        self::_hook($instrumentation, 'wpdb', 'db_connect', 'wpdb.db_connect', SpanKind::KIND_CLIENT);
-        self::_hook($instrumentation, 'wpdb', 'close', 'wpdb.close', SpanKind::KIND_CLIENT);
+        self::_hook($hookManager, $tracer, 'WP', 'main', 'WP.main');
+        self::_hook($hookManager, $tracer, 'WP', 'init', 'WP.init');
+        self::_hook($hookManager, $tracer, 'WP', 'parse_request', 'WP.parse_request');
+        self::_hook($hookManager, $tracer, 'WP', 'send_headers', 'WP.send_headers');
+        self::_hook($hookManager, $tracer, 'WP', 'query_posts', 'WP.query_posts');
+        self::_hook($hookManager, $tracer, 'WP', 'handle_404', 'WP.handle_404');
+        self::_hook($hookManager, $tracer, 'WP', 'register_globals', 'WP.register_globals');
+        self::_hook($hookManager, $tracer, null, 'get_single_template', 'get_single_template');
+        self::_hook($hookManager, $tracer, 'wpdb', 'db_connect', 'wpdb.db_connect', SpanKind::KIND_CLIENT);
+        self::_hook($hookManager, $tracer, 'wpdb', 'close', 'wpdb.close', SpanKind::KIND_CLIENT);
 
         /**
          * Database class constructor
          */
-        hook(
+        $hookManager->hook(
             class: 'wpdb',
             function: '__construct',
-            pre: static function ($object, ?array $params, ?string $class, string $function, ?string $filename, ?int $lineno) use ($instrumentation) {
-                $span = self::builder($instrumentation, 'wpdb.__construct', $function, $class, $filename, $lineno)
+            preHook: static function ($object, ?array $params, ?string $class, string $function, ?string $filename, ?int $lineno) use ($tracer) {
+                $span = self::builder($tracer, 'wpdb.__construct', $function, $class, $filename, $lineno)
                     //->setAttribute(TraceAttributes::DB_USER, $params[0] ?? 'unknown') //deprecated, no replacement
                     ->setAttribute(DbAttributes::DB_NAMESPACE, $params[2] ?? 'unknown')
                     ->setAttribute(DbAttributes::DB_SYSTEM_NAME, DbAttributes::DB_SYSTEM_NAME_VALUE_MYSQL)
                     ->startSpan();
                 Context::storage()->attach($span->storeInContext(Context::getCurrent()));
             },
-            post: static function ($object, ?array $params, mixed $return, ?Throwable $exception) {
+            postHook: static function ($object, ?array $params, mixed $return, ?Throwable $exception) {
                 self::end($exception);
             }
         );
@@ -75,33 +82,32 @@ class WordpressInstrumentation
         /**
          * Create a span for every db query. This can get noisy, so could be turned off via config?
          */
-        hook(
+        $hookManager->hook(
             class: 'wpdb',
             function: 'query',
-            pre: static function ($object, ?array $params, ?string $class, string $function, ?string $filename, ?int $lineno) use ($instrumentation) {
-                $span = self::builder($instrumentation, 'wpdb.query', $function, $class, $filename, $lineno)
+            preHook: static function ($object, ?array $params, ?string $class, string $function, ?string $filename, ?int $lineno) use ($tracer) {
+                $span = self::builder($tracer, 'wpdb.query', $function, $class, $filename, $lineno)
                     ->setSpanKind(SpanKind::KIND_CLIENT)
                     ->setAttribute(DbAttributes::DB_QUERY_TEXT, $params[0] ?? 'undefined')
                     ->startSpan();
                 Context::storage()->attach($span->storeInContext(Context::getCurrent()));
             },
-            post: static function ($object, ?array $params, mixed $return, ?Throwable $exception) {
+            postHook: static function ($object, ?array $params, mixed $return, ?Throwable $exception) {
                 self::end($exception);
             }
         );
 
         //wp_initial_constants is earliest hookable WordPress function that is run once. Here we use it to create the root span
-        hook(
+        $hookManager->hook(
             class: null,
             function: 'wp_initial_constants',
-            pre: static function () use ($instrumentation) {
+            preHook: static function () use ($tracer, $context) {
                 $factory = new Psr17Factory();
                 $request = (new ServerRequestCreator($factory, $factory, $factory, $factory))->fromGlobals();
-                $parent = Globals::propagator()->extract($request->getHeaders());
+                $parent = $context->propagator->extract($request->getHeaders());
                 $contentLength = $request->getHeaderLine('Content-Length');
 
-                $span = $instrumentation
-                    ->tracer()
+                $span = $tracer
                     ->spanBuilder(sprintf('%s %s', $request->getMethod(), self::getScriptNameFromRequest($request)))
                     ->setParent($parent)
                     ->setSpanKind(SpanKind::KIND_SERVER)
@@ -145,25 +151,25 @@ class WordpressInstrumentation
      * Simple generic hook function which starts and ends a minimal span
      * @psalm-param SpanKind::KIND_* $spanKind
      */
-    private static function _hook(CachedInstrumentation $instrumentation, ?string $class, string $function, string $name, int $spanKind = SpanKind::KIND_INTERNAL): void
+    private static function _hook(HookManagerInterface $hookManager, TracerInterface $tracer, ?string $class, string $function, string $name, int $spanKind = SpanKind::KIND_INTERNAL): void
     {
-        hook(
+        $hookManager->hook(
             class: $class,
             function: $function,
-            pre: static function ($object, ?array $params, ?string $class, string $function, ?string $filename, ?int $lineno) use ($instrumentation, $name, $spanKind) {
-                $span = self::builder($instrumentation, $name, $function, $class, $filename, $lineno)
+            preHook: static function ($object, ?array $params, ?string $class, string $function, ?string $filename, ?int $lineno) use ($tracer, $name, $spanKind) {
+                $span = self::builder($tracer, $name, $function, $class, $filename, $lineno)
                     ->setSpanKind($spanKind)
                     ->startSpan();
                 Context::storage()->attach($span->storeInContext(Context::getCurrent()));
             },
-            post: static function ($object, ?array $params, mixed $return, ?Throwable $exception) {
+            postHook: static function ($object, ?array $params, mixed $return, ?Throwable $exception) {
                 self::end($exception);
             }
         );
     }
 
     private static function builder(
-        CachedInstrumentation $instrumentation,
+        TracerInterface $tracer,
         string $name,
         string $function,
         ?string $class,
@@ -173,7 +179,7 @@ class WordpressInstrumentation
         $fqn = ($class !== null) ? sprintf('%s::%s', $class, $function) : $function;
 
         /** @psalm-suppress ArgumentTypeCoercion */
-        return $instrumentation->tracer()
+        return $tracer
             ->spanBuilder($name)
             ->setAttribute(CodeAttributes::CODE_FUNCTION_NAME, $fqn)
             ->setAttribute(CodeAttributes::CODE_FILE_PATH, $filename)

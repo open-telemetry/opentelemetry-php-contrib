@@ -1,18 +1,19 @@
 <?php
 
+/**
+ * This file must *only* be used to register SPI components, as it
+ * will be pruned automatically via the tbachert/spi plugin.
+ */
+
 declare(strict_types=1);
 
+use Nevay\SPI\ServiceLoader;
+use OpenTelemetry\API\Configuration\Config\ComponentProvider;
+use OpenTelemetry\API\Configuration\ConfigEnv\EnvComponentLoader;
+use OpenTelemetry\API\Instrumentation\AutoInstrumentation\Instrumentation;
+use OpenTelemetry\Contrib\Instrumentation\Wordpress\Configuration;
 use OpenTelemetry\Contrib\Instrumentation\Wordpress\WordpressInstrumentation;
-use OpenTelemetry\SDK\Sdk;
 
-if (class_exists(Sdk::class) && Sdk::isInstrumentationDisabled(WordpressInstrumentation::NAME) === true) {
-    return;
-}
-
-if (extension_loaded('opentelemetry') === false) {
-    trigger_error('The opentelemetry extension must be loaded in order to autoload the OpenTelemetry Wordpress auto-instrumentation', E_USER_WARNING);
-
-    return;
-}
-
-WordpressInstrumentation::register();
+ServiceLoader::register(Instrumentation::class, WordpressInstrumentation::class);
+ServiceLoader::register(ComponentProvider::class, Configuration\Config\InstrumentationConfigurationWordpress::class);
+ServiceLoader::register(EnvComponentLoader::class, Configuration\ConfigEnv\InstrumentationConfigurationWordpress::class);
