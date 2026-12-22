@@ -2,15 +2,19 @@
 
 declare(strict_types=1);
 
-namespace OpenTelemetry\Tests\Instrumentation\PDO\tests\Unit;
+namespace OpenTelemetry\Tests\Instrumentation\PDO\Unit;
 
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\Contrib\Instrumentation\PDO\PDOTracker;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
+use OpenTelemetry\TestUtils\TestState;
 use PHPUnit\Framework\TestCase;
 
 class PDOAttributeTrackerTest extends TestCase
 {
+    // The connections these tests make are instrumented, and their spans are not for the next test.
+    use TestState;
+
     public function testPdoCanBeTracked(): void
     {
         $dsn = 'sqlite::memory:';
