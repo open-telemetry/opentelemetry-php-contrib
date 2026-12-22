@@ -27,7 +27,7 @@ class LaravelInstrumentation implements Instrumentation
         }
 
         $laravelConfiguration->setHttpConfig(
-            $configuration->get(HttpConfig::class) ?? new HttpConfig(),
+            HttpConfig::fromConfigProperties($configuration),
         );
 
         foreach (ServiceLoader::load(Hook::class) as $hook) {

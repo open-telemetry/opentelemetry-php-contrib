@@ -14,6 +14,7 @@ use OpenTelemetry\Tests\Contrib\Instrumentation\Laravel\Integration\TestCase;
  */
 class ModelTest extends TestCase
 {
+    #[\Override]
     protected function getEnvironmentSetUp($app): void
     {
         // Setup default database to use sqlite :memory:
@@ -25,6 +26,7 @@ class ModelTest extends TestCase
         ]);
     }
 
+    #[\Override]
     public function setUp(): void
     {
         parent::setUp();
@@ -35,6 +37,18 @@ class ModelTest extends TestCase
                 name VARCHAR(255),
                 created_at DATETIME,
                 updated_at DATETIME
+            )
+        ');
+        DB::statement('CREATE TABLE IF NOT EXISTS test_related_models(
+                id BIGINT,
+                test_model_id BIGINT,
+                created_at DATETIME,
+                updated_at DATETIME
+            )
+        ');
+        DB::statement('CREATE TABLE IF NOT EXISTS test_model_test_related_model(
+                test_model_id BIGINT,
+                test_related_model_id BIGINT
             )
         ');
     }
@@ -58,6 +72,7 @@ class ModelTest extends TestCase
 
     public function test_create(): void
     {
+        /** @psalm-suppress UndefinedMagicMethod */
         TestModel::create(['id' => 1, 'name' => 'test']);
 
         $spans = $this->filterOnlyEloquentSpans();
@@ -73,6 +88,7 @@ class ModelTest extends TestCase
 
     public function test_find(): void
     {
+        /** @psalm-suppress UndefinedMagicMethod */
         TestModel::find(1);
 
         // spans contains 2 eloquent spans for 'find' and 'get', because it method internally calls 'getModels' method.
@@ -145,6 +161,7 @@ class ModelTest extends TestCase
 
     public function test_get_models(): void
     {
+        /** @psalm-suppress UndefinedMagicMethod */
         TestModel::get();
 
         $spans = $this->filterOnlyEloquentSpans();
@@ -155,6 +172,58 @@ class ModelTest extends TestCase
         $this->assertSame('OpenTelemetry\Tests\Contrib\Instrumentation\Laravel\Fixtures\Models\TestModel', $span->getAttributes()->get('laravel.eloquent.model'));
         $this->assertSame('test_models', $span->getAttributes()->get('laravel.eloquent.table'));
         $this->assertSame('get', $span->getAttributes()->get('laravel.eloquent.operation'));
+    }
+
+    public function test_get_nests_eager_loaded_relation_span(): void
+    {
+        DB::table('test_models')->insert(['id' => 1, 'name' => 'test']);
+
+        TestModel::with('relatedModels')->get();
+
+        $spans = $this->filterOnlyEloquentSpans();
+        $this->assertCount(2, $spans);
+
+        [$relatedSpan, $parentSpan] = $spans;
+        $this->assertSame('OpenTelemetry\Tests\Contrib\Instrumentation\Laravel\Fixtures\Models\TestModel::get', $parentSpan->getName());
+        $this->assertSame('OpenTelemetry\Tests\Contrib\Instrumentation\Laravel\Fixtures\Models\TestRelatedModel::get', $relatedSpan->getName());
+        $this->assertSame($parentSpan->getSpanId(), $relatedSpan->getParentSpanId());
+    }
+
+    public function test_get_nests_eager_loaded_relation_span_calling_get_models_directly(): void
+    {
+        DB::table('test_models')->insert(['id' => 1, 'name' => 'test']);
+
+        // BelongsToMany::get() calls Builder::getModels() directly instead of going through Builder::get().
+        TestModel::with('pivotRelatedModels')->get();
+
+        $spans = $this->filterOnlyEloquentSpans();
+        $this->assertCount(2, $spans);
+
+        [$relatedSpan, $parentSpan] = $spans;
+        $this->assertSame('OpenTelemetry\Tests\Contrib\Instrumentation\Laravel\Fixtures\Models\TestModel::get', $parentSpan->getName());
+        $this->assertSame('OpenTelemetry\Tests\Contrib\Instrumentation\Laravel\Fixtures\Models\TestRelatedModel::get', $relatedSpan->getName());
+        $this->assertSame($parentSpan->getSpanId(), $relatedSpan->getParentSpanId());
+    }
+
+    public function test_get_nests_relation_span_queried_from_global_scope(): void
+    {
+        // Builder::get() applies global scopes before running its own query, so a relation queried
+        // from a scope must get its own span without affecting the outer query's span.
+        TestModel::query()
+            ->withGlobalScope('queries-relation', function (): void {
+                $model = new TestModel();
+                $model->setAttribute('id', 1);
+                $model->pivotRelatedModels()->get();
+            })
+            ->get();
+
+        $spans = $this->filterOnlyEloquentSpans();
+        $this->assertCount(2, $spans);
+
+        [$relatedSpan, $parentSpan] = $spans;
+        $this->assertSame('OpenTelemetry\Tests\Contrib\Instrumentation\Laravel\Fixtures\Models\TestModel::get', $parentSpan->getName());
+        $this->assertSame('OpenTelemetry\Tests\Contrib\Instrumentation\Laravel\Fixtures\Models\TestRelatedModel::get', $relatedSpan->getName());
+        $this->assertSame($parentSpan->getSpanId(), $relatedSpan->getParentSpanId());
     }
 
     public function test_destory(): void

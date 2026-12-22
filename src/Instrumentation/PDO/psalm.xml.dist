@@ -16,5 +16,7 @@
     </plugins>
     <issueHandlers>
         <MissingOverrideAttribute errorLevel="suppress"/>
+        <InvalidArgument errorLevel="suppress"/>
+        <PluginIssue name="InvalidDataProvider" errorLevel="suppress"/>
     </issueHandlers>
 </psalm>

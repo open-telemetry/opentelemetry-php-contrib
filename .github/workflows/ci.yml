@@ -1,10 +1,10 @@
 name: CI
 
 # Checks the CI setup itself: the matrix script, every project's extra.ci
-# and .gitsplit.yml prefix, and that each project has a current
-# generated workflow. It has no paths filter, so it runs on every change,
-# including one that adds a project without its workflow. See
-# .github/ci/README.md.
+# and .gitsplit.yml prefix, that each project has a current generated
+# workflow, and that the READMEs have current badges. It has no paths
+# filter, so it runs on every change, including one that adds a project
+# without its workflow. See .github/ci/README.md.
 on:
   push:
     branches: [ main ]
@@ -13,6 +13,10 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # renovate: datasource=packagist depName=open-telemetry/dev-tools
+  DEV_TOOLS_VERSION: '0.7'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -44,3 +48,11 @@ jobs:
 
     - name: Check repository
       run: php .github/ci/matrix.php --check
+
+    # Outside the checkout, as in changelog.yml.
+    - name: Install dev-tools
+      run: composer create-project --no-dev --prefer-dist --no-progress open-telemetry/dev-tools "$RUNNER_TEMP/dev-tools" "$DEV_TOOLS_VERSION"
+
+    - name: Check badges
+      run: |
+        "$RUNNER_TEMP/dev-tools/bin/otel" packages:badges --workflow='project-{slug}.yml' --check

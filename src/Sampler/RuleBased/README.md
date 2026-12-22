@@ -1,6 +1,9 @@
 # RuleBasedSampler
 
+<!-- package-badges:start -->
 [![CI](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-sampler-rulebased.yml/badge.svg?branch=main)](https://github.com/open-telemetry/opentelemetry-php-contrib/actions/workflows/project-sampler-rulebased.yml?query=branch%3Amain)
+[![Coverage](https://codecov.io/gh/open-telemetry/opentelemetry-php-contrib/branch/main/graph/badge.svg?flag=Sampler%2FRuleBased)](https://app.codecov.io/gh/open-telemetry/opentelemetry-php-contrib?flags%5B0%5D=Sampler%2FRuleBased)
+<!-- package-badges:end -->
 
 Allows sampling based on a list of rule sets.
 
@@ -39,7 +42,7 @@ The RuleBased sampler can be configured through [Declarative Configuration](http
 key `php_rule_based` under `tracer_provider.sampler.sampler`:
 
 ```yaml
-file_format: "0.4"
+file_format: "1.0"
 
 tracer_provider:
   sampler:

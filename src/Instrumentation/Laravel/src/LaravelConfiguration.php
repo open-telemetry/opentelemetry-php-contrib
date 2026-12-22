@@ -25,7 +25,7 @@ final class LaravelConfiguration implements InstrumentationConfiguration
 
     public function getHttpConfig(): HttpConfig
     {
-        return $this->httpConfig;
+        return $this->httpConfig ??= new HttpConfig();
     }
 
     public function setHttpConfig(HttpConfig $httpConfig): void

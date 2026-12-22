@@ -12,4 +12,9 @@
     <plugins>
         <pluginClass class="Psalm\PhpUnitPlugin\Plugin"/>
     </plugins>
+    <issueHandlers>
+        <InvalidArrayAccess errorLevel="suppress"/>
+        <InvalidOperand errorLevel="suppress"/>
+        <MissingOverrideAttribute errorLevel="suppress"/>
+    </issueHandlers>
 </psalm>

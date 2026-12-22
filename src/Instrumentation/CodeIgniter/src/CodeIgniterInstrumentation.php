@@ -44,14 +44,8 @@ class CodeIgniterInstrumentation
         // properties, thus reflection is required to read them.
         $reflectedIgniter = new \ReflectionClass(CodeIgniter::class);
         $requestProperty = $reflectedIgniter->getProperty('request');
-        /** @psalm-suppress UnusedMethodCall */
-        $requestProperty->setAccessible(true);
         $controllerProperty = $reflectedIgniter->getProperty('controller');
-        /** @psalm-suppress UnusedMethodCall */
-        $controllerProperty->setAccessible(true);
         $controllerMethodProperty = $reflectedIgniter->getProperty('method');
-        /** @psalm-suppress UnusedMethodCall */
-        $controllerMethodProperty->setAccessible(true);
 
         /** @psalm-suppress UnusedFunctionCall */
         hook(

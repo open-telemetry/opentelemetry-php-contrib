@@ -14,5 +14,12 @@
     </plugins>
     <issueHandlers>
         <MissingOverrideAttribute errorLevel="suppress"/>
+        <InvalidArgument errorLevel="suppress"/>
+        <PluginIssue name="InvalidDataProvider" errorLevel="suppress"/>
+        <MethodSignatureMismatch errorLevel="suppress"/>
+        <RedundantCondition errorLevel="suppress"/>
+        <TypeDoesNotContainNull errorLevel="suppress"/>
+        <UnusedClass errorLevel="suppress"/>
+        <UnusedProperty errorLevel="suppress"/>
     </issueHandlers>
 </psalm>

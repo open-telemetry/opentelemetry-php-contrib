@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace OpenTelemetry\Tests\Instrumentation\MongoDB\tests\Integration;
 
 use ArrayObject;
+use MongoDB\Driver\BulkWrite;
 use MongoDB\Driver\Manager;
+use MongoDB\Driver\Query;
 use MongoDB\Operation\FindOne;
 use OpenTelemetry\API\Instrumentation\Configurator;
 use OpenTelemetry\API\Trace\SpanKind;
@@ -20,7 +22,7 @@ use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use PHPUnit\Framework\TestCase;
 
-class MongoDBInstrumentationTest extends TestCase
+final class MongoDBInstrumentationTest extends TestCase
 {
     private const DATABASE_NAME = 'db';
     private const COLLECTION_NAME = 'coll';
@@ -88,5 +90,32 @@ class MongoDBInstrumentationTest extends TestCase
         self::assertIsNumeric($attributes->get(MongoDBTraceAttributes::DB_MONGODB_MAX_BSON_OBJECT_SIZE_BYTES));
         self::assertIsNumeric($attributes->get(MongoDBTraceAttributes::DB_MONGODB_MAX_MESSAGE_SIZE_BYTES));
         self::assertIsNumeric($attributes->get(MongoDBTraceAttributes::DB_MONGODB_MAX_WRITE_BATCH_SIZE));
+    }
+
+    public function test_mongodb_get_more_records_collection_name(): void
+    {
+        $manager = new Manager($this->uri);
+        $namespace = self::DATABASE_NAME . '.' . self::COLLECTION_NAME;
+
+        $bulk = new BulkWrite();
+        $bulk->delete([]);
+        $bulk->insert(['n' => 1]);
+        $bulk->insert(['n' => 2]);
+        $manager->executeBulkWrite($namespace, $bulk);
+
+        // A batch size of 1 makes the driver fetch the second document with a getMore command.
+        foreach ($manager->executeQuery($namespace, new Query([], ['batchSize' => 1])) as $_) {
+        }
+
+        $getMoreSpans = array_values(array_filter(
+            iterator_to_array($this->storage),
+            static fn (ImmutableSpan $span): bool => $span->getAttributes()->get(DbAttributes::DB_OPERATION_NAME) === 'getMore',
+        ));
+
+        self::assertNotEmpty($getMoreSpans);
+        foreach ($getMoreSpans as $span) {
+            self::assertSame('MongoDB ' . self::COLLECTION_NAME . '.getMore', $span->getName());
+            self::assertSame(self::COLLECTION_NAME, $span->getAttributes()->get(DbAttributes::DB_COLLECTION_NAME));
+        }
     }
 }

@@ -131,4 +131,22 @@ EOS;
 
         $this->assertEmpty($resource->getAttributes());
     }
+
+    public function test_no_cgroup_files(): void
+    {
+        $root = vfsStream::setup('empty_root');
+        $detector = new Container($root->url());
+        $resource = $detector->getResource();
+
+        $this->assertEmpty($resource->getAttributes());
+    }
+
+    public function test_v1_containerd_with_systemd_cgroup_driver(): void
+    {
+        $id = '13d0a6b6a0f2a4a9b9a8f0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1';
+        $this->cgroup->setContent("11:devices:/kubepods.slice/kubepods-besteffort.slice/kubepods-besteffort-pod5c5979ec_6b2b_11e9_a923_42010a800002.slice:cri-containerd:{$id}\n");
+        $resource = $this->detector->getResource();
+
+        $this->assertSame($id, $resource->getAttributes()->get(ResourceAttributes::CONTAINER_ID));
+    }
 }

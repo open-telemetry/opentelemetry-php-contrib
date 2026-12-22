@@ -5,45 +5,70 @@ declare(strict_types=1);
 namespace OpenTelemetry\Tests\Contrib\Instrumentation\Laravel\Unit\Hooks\Illuminate\Contracts\Http;
 
 use Illuminate\Http\Request;
+use OpenTelemetry\Contrib\Instrumentation\HttpConfig\UriSanitizer;
+use OpenTelemetry\Contrib\Instrumentation\HttpConfig\UriSanitizer\DefaultSanitizer;
 use OpenTelemetry\Contrib\Instrumentation\Laravel\Hooks\Illuminate\Contracts\Http\Kernel;
 use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\UriInterface;
 use ReflectionClass;
 use ReflectionMethod;
-use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
+use RuntimeException;
 
 class KernelTest extends TestCase
 {
-    public function test_http_method_swallows_suspicious_operation_exception(): void
+    public function test_http_method_is_null_for_an_invalid_override(): void
     {
-        $request = new class() extends Request {
+        $request = Request::create('/', 'POST');
+        $request->headers->set('X-HTTP-Method-Override', 'P@TCH');
+
+        $this->assertNull($this->invokeGuard('httpMethod', $request));
+    }
+
+    public function test_http_method_is_the_request_method(): void
+    {
+        $this->assertSame('POST', $this->invokeGuard('httpMethod', Request::create('/', 'POST')));
+    }
+
+    public function test_sanitize_returns_the_sanitized_uri(): void
+    {
+        $uri = $this->invokeSanitize(new DefaultSanitizer(), 'https://user:pass@example.com:8443/path?sig=abc');
+
+        $this->assertSame('https://REDACTED:REDACTED@example.com:8443/path?sig=REDACTED', (string) $uri);
+    }
+
+    public function test_sanitize_is_null_when_the_sanitizer_fails(): void
+    {
+        $sanitizer = new class() implements UriSanitizer {
             #[\Override]
-            public function method(): string
+            public function sanitize(UriInterface $uri): UriInterface
             {
-                throw new SuspiciousOperationException('Invalid method override.');
+                throw new RuntimeException('Cannot sanitize.');
             }
         };
 
-        $this->assertSame('unknown', $this->invokeGuard('httpMethod', $request));
+        $this->assertNull($this->invokeSanitize($sanitizer, 'https://example.com/path?sig=abc'));
     }
 
-    public function test_http_host_name_swallows_suspicious_operation_exception(): void
+    public function test_sanitize_is_null_for_a_url_that_cannot_be_parsed(): void
     {
-        $request = new class() extends Request {
-            #[\Override]
-            public function host(): string
-            {
-                throw new SuspiciousOperationException('Invalid Host.');
-            }
-        };
-
-        $this->assertSame('', $this->invokeGuard('httpHostName', $request));
+        $this->assertNull($this->invokeSanitize(new DefaultSanitizer(), 'http:///example.com'));
     }
 
-    private function invokeGuard(string $method, Request $request): string
+    private function invokeSanitize(UriSanitizer $sanitizer, string $url): ?UriInterface
+    {
+        $kernel = new Kernel();
+        $reflectionMethod = new ReflectionMethod(Kernel::class, 'sanitize');
+
+        /** @var ?UriInterface */
+        return $reflectionMethod->invoke($kernel, $sanitizer, $url);
+    }
+
+    private function invokeGuard(string $method, Request $request): ?string
     {
         $kernel = (new ReflectionClass(Kernel::class))->newInstanceWithoutConstructor();
         $reflectionMethod = new ReflectionMethod(Kernel::class, $method);
 
-        return (string) $reflectionMethod->invoke($kernel, $request);
+        /** @var ?string */
+        return $reflectionMethod->invoke($kernel, $request);
     }
 }

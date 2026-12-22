@@ -6,6 +6,7 @@ namespace OpenTelemetry\Tests\Contrib\Instrumentation\Laravel\Fixtures\Events;
 
 use OpenTelemetry\Context\ContextInterface;
 
+/** @psalm-suppress PossiblyUnusedProperty */
 class ContextObserved
 {
     public function __construct(

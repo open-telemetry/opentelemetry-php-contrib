@@ -8,7 +8,6 @@
         "aws/aws-sdk-php": "^3.0",                    
         "open-telemetry/api": "^1.1.0",
         "open-telemetry/sdk": "^1.1.0",
-        "open-telemetry/sdk-configuration": "^0.8.0",
         "open-telemetry/sem-conv": "^1.32"
     },
     "require-dev": {
@@ -18,9 +17,9 @@
         "phan/phan": "^6.0",
         "phpstan/phpstan": "^1.1",
         "phpstan/phpstan-phpunit": "^1.0",
-        "psalm/plugin-phpunit": "^0.19.2",
+        "psalm/plugin-phpunit": "^0.19.2 || ^0.22",
         "phpunit/phpunit": "^10 || ^11",
-        "vimeo/psalm": "6.4.0"
+        "vimeo/psalm": "6.4.0 || ^7.0"
     },
     "autoload": {
         "psr-4": {

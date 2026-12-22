@@ -27,10 +27,12 @@ class WorkerTest extends TestCase
     private const PARENT_TRACE_ID = '0af7651916cd43dd8448eb211c80319c';
     private const PARENT_SPAN_ID = 'b7ad6b7169203331';
 
+    #[\Override]
     public function setUp(): void
     {
         parent::setUp();
 
+        /** @psalm-suppress PossiblyNullReference */
         $this->worker = $this->app->make(Worker::class, [
             'isDownForMaintenance' => fn () => false,
         ]);
@@ -57,6 +59,7 @@ class WorkerTest extends TestCase
     {
         /** @var ContextInterface $capturedContext */
         $capturedContext = null;
+        /** @psalm-suppress PossiblyNullArrayAccess, PossiblyNullReference */
         $this->app['events']->listen(ContextObserved::class, function (ContextObserved $event) use (&$capturedContext) {
             $capturedContext = $event->context;
         });
@@ -77,6 +80,7 @@ class WorkerTest extends TestCase
         $this->assertSame('process (anonymous)', $span->getName());
         $this->assertSame(LinkedJob::class, $span->getAttributes()->get('messaging.message.job_name'));
 
+        /** @psalm-suppress PossiblyNullReference */
         self::assertEquals('link', Baggage::fromContext($capturedContext)->getEntry('trace.type')->getValue());
     }
 
@@ -119,6 +123,7 @@ class WorkerTest extends TestCase
     {
         /** @var ContextInterface $capturedContext */
         $capturedContext = null;
+        /** @psalm-suppress PossiblyNullArrayAccess, PossiblyNullReference */
         $this->app['events']->listen(ContextObserved::class, function (ContextObserved $event) use (&$capturedContext) {
             $capturedContext = $event->context;
         });
@@ -128,6 +133,7 @@ class WorkerTest extends TestCase
 
         $this->dispatchJob(new ContextCaptureJob(), additionalPayload: ['baggage' => 'foo=bar']);
 
+        /** @psalm-suppress PossiblyNullReference */
         self::assertEquals('bar', Baggage::fromContext($capturedContext)->getEntry('foo')->getValue());
     }
 
@@ -135,6 +141,7 @@ class WorkerTest extends TestCase
     {
         /** @var ContextInterface $capturedContext */
         $capturedContext = null;
+        /** @psalm-suppress PossiblyNullArrayAccess, PossiblyNullReference */
         $this->app['events']->listen(ContextObserved::class, function (ContextObserved $event) use (&$capturedContext) {
             $capturedContext = $event->context;
         });
@@ -151,10 +158,11 @@ class WorkerTest extends TestCase
         $this->assertSame(self::PARENT_TRACE_ID, $link->getSpanContext()->getTraceId());
         $this->assertSame(self::PARENT_SPAN_ID, $link->getSpanContext()->getSpanId());
 
+        /** @psalm-suppress PossiblyNullReference */
         self::assertEquals('bob', Baggage::fromContext($capturedContext)->getEntry('hi')->getValue());
     }
 
-    private function dispatchJob(object|string $job, string $traceParent = self::PARENT_TRACEPARENT, array $additionalPayload = []): SyncJob
+    private function dispatchJob(object|string $job, string $traceParent = self::PARENT_TRACEPARENT, array $additionalPayload = []): void
     {
         $payload = array_merge(is_string($job) ? [
             'uuid' => 'simple-test-job',
@@ -174,11 +182,10 @@ class WorkerTest extends TestCase
         // To keep backward compatibility, every job must have a `traceparent`
         $payload['traceparent'] = $traceParent;
 
-        $job = new SyncJob($this->app, json_encode($payload), 'sync', 'default');
+        /** @psalm-suppress PossiblyNullArgument */
+        $job = new SyncJob($this->app, json_encode($payload, JSON_THROW_ON_ERROR), 'sync', 'default');
 
         $this->worker->process('sync', $job, $this->workerOptions);
-
-        return $job;
     }
 
     /**

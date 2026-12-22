@@ -22,6 +22,7 @@ class LaravelComponentProvider implements ComponentProvider
      *     enabled: bool,
      *     trace_cli_enabled: bool,
      * } $properties
+     * @psalm-suppress MoreSpecificImplementedParamType
      */
     #[\Override]
     public function createPlugin(array $properties, Context $context): InstrumentationConfiguration

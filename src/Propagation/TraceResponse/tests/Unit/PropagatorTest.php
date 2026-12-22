@@ -123,6 +123,13 @@ class PropagatorTest extends TestCase
         $this->assertEmpty($carrier);
     }
 
+    public function test_get_instance_returns_same_instance()
+    {
+        $instance1 = TraceResponsePropagator::getInstance();
+        $instance2 = TraceResponsePropagator::getInstance();
+        $this->assertSame($instance1, $instance2);
+    }
+
     private function withSpanContext(SpanContextInterface $spanContext, ContextInterface $context): ContextInterface
     {
         return $context->withContextValue(Span::wrap($spanContext));

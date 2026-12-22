@@ -18,6 +18,7 @@ use Illuminate\Redis\Connections\Connection;
 use Mockery\MockInterface;
 use OpenTelemetry\API\Baggage\Baggage;
 use OpenTelemetry\API\Globals;
+use OpenTelemetry\SDK\Logs\ReadWriteLogRecord;
 use OpenTelemetry\SemConv\Incubating\Attributes\MessagingIncubatingAttributes;
 use OpenTelemetry\Tests\Contrib\Instrumentation\Laravel\Fixtures\Jobs\DummyJob;
 use OpenTelemetry\Tests\Contrib\Instrumentation\Laravel\Integration\TestCase;
@@ -29,6 +30,7 @@ class QueueTest extends TestCase
 {
     private Queue $queue;
 
+    #[\Override]
     public function setUp(): void
     {
         parent::setUp();
@@ -80,7 +82,7 @@ class QueueTest extends TestCase
         /** @psalm-suppress UndefinedMethod */
         $mockQueue->method('getQueue')->with('custom-queue')->willReturn('custom-queue');
 
-        /** @psalm-suppress PossiblyUndefinedMethod */
+        /** @psalm-suppress PossiblyUndefinedMethod, InvalidArgument, InvalidCast */
         $mockQueue->later(15, new DummyJob('test'), '', 'custom-queue');
 
         $this->assertEquals('create custom-queue', $this->spanStorage[0]->getName());
@@ -131,14 +133,12 @@ class QueueTest extends TestCase
     {
         $mockQueueManager = $this->createMock(QueueManager::class);
 
+        /** @psalm-suppress UndefinedInterfaceMethod */
         $mockQueueManager->method('connection')
             ->with('sqs')
             ->willReturn($this->createMock(SqsQueue::class));
 
-        /**
-         * @psalm-suppress PossiblyNullReference
-         * @var Worker $worker
-         */
+        /** @psalm-suppress PossiblyNullReference */
         $worker = $this->app->make(Worker::class, [
             'manager' => $mockQueueManager,
             'isDownForMaintenance' => fn () => false,
@@ -157,21 +157,29 @@ class QueueTest extends TestCase
         $this->queue->push(new DummyJob('More work'));
         $receive();
 
-        /** @psalm-suppress PossiblyInvalidMethodCall */
-        $this->assertEquals(7, $this->spanStorage->count());
-        $this->assertEquals('Task: 0', $this->logStorage[0]->getBody());
-        $this->assertEquals('Task: 2', $this->logStorage[1]->getBody());
-        $this->assertEquals('Task: More work', $this->logStorage[2]->getBody());
+        // Laravel 10 triggers a deprecation of its own on every receive on PHP 8.5, which Laravel logs.
+        $logs = array_values(array_filter(
+            $this->logStorage->getArrayCopy(),
+            static fn (ReadWriteLogRecord $record): bool => !str_contains((string) $record->getBody(), ' is deprecated'),
+        ));
+
+        $this->assertCount(7, $this->spanStorage);
+        $this->assertCount(3, $logs);
+        $this->assertEquals('Task: 0', $logs[0]->getBody());
+        $this->assertEquals('Task: 2', $logs[1]->getBody());
+        $this->assertEquals('Task: More work', $logs[2]->getBody());
     }
 
+    /** @psalm-suppress TooManyArguments */
     #[WithMigration('queue')]
     public function test_queue_job_propagation(): void
     {
         $this->artisan('migrate');
 
         $capturedPayload = null;
+        /** @psalm-suppress PossiblyNullArrayAccess, PossiblyNullReference */
         $this->app['events']->listen(JobQueueing::class, function (JobQueueing $job) use (&$capturedPayload) {
-            $capturedPayload = json_decode($job->payload, true, JSON_THROW_ON_ERROR);
+            $capturedPayload = json_decode($job->payload, true, 512, JSON_THROW_ON_ERROR);
         });
 
         $parentSpan = Globals::tracerProvider()
@@ -185,11 +193,13 @@ class QueueTest extends TestCase
             ->build();
         $baggageScope = $baggage->activate();
 
+        /** @psalm-suppress PossiblyNullReference, PossiblyNullArgument */
         $queue = tap($this->app->make(DatabaseQueue::class, [
             'table' => 'jobs',
         ]), fn (DatabaseQueue $queue) => $queue->setContainer($this->app));
 
         try {
+            /** @psalm-suppress InvalidArgument, InvalidCast */
             $queue->push(new DummyJob('foo'));
 
             self::assertEquals('user.id=12345,session.key=abc-xyz', $capturedPayload['baggage']);

@@ -55,7 +55,7 @@ $span->end();
                     "body": "hello world",
                     "trace_id": "%s",
                     "span_id": "%s",
-                    "trace_flags": 1,
+                    "trace_flags": %d,
                     "attributes": {
                         "foo": "bar",
                         "exception": {
