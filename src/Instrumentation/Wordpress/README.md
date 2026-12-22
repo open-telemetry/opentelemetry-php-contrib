@@ -20,7 +20,7 @@ install and configure the extension and SDK.
 
 * PHP 8.2 or later
 * OpenTelemetry extension
-* OpenTelemetry SDK + exporter (required to actually export traces)
+* OpenTelemetry SDK 1.20 or later, and an exporter (required to actually export traces)
 * WordPress installation
 * OpenTelemetry [SDK Autoloading](https://github.com/open-telemetry/opentelemetry-php/blob/main/examples/autoload_sdk.php) configured
 

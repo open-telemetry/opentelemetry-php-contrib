@@ -135,6 +135,7 @@ class WordpressInstrumentation implements Instrumentation
                 $parent = $context->propagator->extract($request->getHeaders());
                 $uri = $httpConfig->sanitizer->sanitize($request->getUri());
                 $contentLength = $request->getHeaderLine('Content-Length');
+                $userAgent = $request->getHeaderLine('User-Agent');
                 $method = in_array($request->getMethod(), $httpConfig->knownHttpMethods, true) ? $request->getMethod() : null;
 
                 $span = $tracer
@@ -147,7 +148,7 @@ class WordpressInstrumentation implements Instrumentation
                     ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $method ?? HttpAttributes::HTTP_REQUEST_METHOD_VALUE_OTHER)
                     ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD_ORIGINAL, $method === null ? $request->getMethod() : null)
                     ->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, $request->getProtocolVersion())
-                    ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $request->hasHeader('User-Agent') ? $request->getHeaderLine('User-Agent') : null)
+                    ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $userAgent !== '' ? $userAgent : null)
                     ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, $httpConfig->server->captureRequestBodySize && is_numeric($contentLength) ? (int) $contentLength : null)
                     ->setAttribute(ServerAttributes::SERVER_ADDRESS, $uri->getHost() !== '' ? $uri->getHost() : null)
                     ->setAttribute(ServerAttributes::SERVER_PORT, $uri->getHost() !== '' ? self::serverPort($uri) : null)

@@ -1,6 +1,6 @@
 ### Breaking changes
 
-- Requires PHP 8.2 and `open-telemetry/api` 1.14 or later, and depends on `open-telemetry/opentelemetry-config-http`.
+- Requires PHP 8.2 and `open-telemetry/api` 1.14 or later, and depends on `open-telemetry/opentelemetry-config-http`. Conflicts with `open-telemetry/sdk` older than 1.20.
 - The instrumentation is registered by the SDK autoloader, so it needs `OTEL_PHP_AUTOLOAD_ENABLED=true`. Before, loading Composer's autoloader was enough.
 - `WordpressInstrumentation::register()` implements the `Instrumentation` interface, and is no longer static.
 - The server span is named after the request method, such as `GET`, not `GET /index.php`. The semantic conventions don't allow a path or script name in the span name, and WordPress has no route template to use.
