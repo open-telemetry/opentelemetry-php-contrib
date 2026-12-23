@@ -39,6 +39,60 @@ or environment variable:
 OTEL_PHP_INSTRUMENTATION_PDO_DISTRIBUTE_STATEMENT_TO_LINKED_SPANS=true
 ```
 
+## Metrics
+
+The instrumentation records the stable
+[`db.client.operation.duration`](https://github.com/open-telemetry/semantic-conventions/blob/v1.36.0/docs/database/database-metrics.md#metric-dbclientoperationduration)
+histogram, in seconds, for `PDO::query`, `PDO::exec` and `PDOStatement::execute`. `execute` is recorded for
+statements from `PDO::prepare` only. Each value is the duration of the operation's span.
+
+| Attribute | When |
+|-----------|------|
+| `db.system.name` | Always |
+| `db.namespace` | When the DSN names the database |
+| `server.address`, `server.port` | When the DSN has them |
+| `db.response.status_code` | When the operation fails and PDO has error information |
+| `error.type` | When the operation fails |
+
+An operation fails when it throws, or when it returns `false` in `PDO::ERRMODE_SILENT` or `PDO::ERRMODE_WARNING`.
+`db.response.status_code` comes from the error information, `PDOException::$errorInfo` or `errorInfo()`:
+
+- the SQLSTATE for PostgreSQL
+- `ORA-` and the error number for Oracle, such as `ORA-00942`
+- the driver's error code for other databases, or the SQLSTATE when there is none
+
+`error.type` is the same value. Without error information, it is the exception's class name, or `_OTHER`.
+
+### Turn metrics off
+
+Metrics are exported whenever the SDK has a metrics exporter, and `OTEL_METRICS_EXPORTER` defaults to `otlp`. If you
+export traces only, turn metrics off, or the SDK sends them to the default OTLP endpoint at the end of each request:
+
+```shell
+OTEL_METRICS_EXPORTER=none
+```
+
+To turn off this instrumentation's metrics only, disable its meter in
+[declarative configuration](https://opentelemetry.io/docs/languages/php/sdk/#configuration):
+
+```yaml
+meter_provider:
+  meter_configurator/development:
+    meters:
+      - name: io.opentelemetry.contrib.php.pdo
+        config:
+          enabled: false
+```
+
+### Short-lived processes
+
+Under PHP-FPM, each request exports its own metrics, and cumulative series from many processes don't add up. Use
+delta temporality:
+
+```shell
+OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta
+```
+
 ## Database Context Propagation
 
 Enable context propagation for database queries (pdo_mysql, pdo_pgsql only) by installing the following packages:

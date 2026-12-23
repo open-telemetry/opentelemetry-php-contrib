@@ -4,26 +4,48 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Contrib\Instrumentation\PDO;
 
+use OpenTelemetry\API\Common\Time\Clock;
+use OpenTelemetry\API\Common\Time\ClockInterface;
 use OpenTelemetry\API\Instrumentation\CachedInstrumentation;
+use OpenTelemetry\API\Metrics\HistogramInterface;
+use OpenTelemetry\API\Metrics\MeterInterface;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanBuilderInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ContextInterface;
+use OpenTelemetry\Context\ContextStorageScopeInterface;
 use function OpenTelemetry\Instrumentation\hook;
 use OpenTelemetry\SDK\Common\Configuration\Configuration;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
+use OpenTelemetry\SemConv\Attributes\ServerAttributes;
+use OpenTelemetry\SemConv\Metrics\DbMetrics;
 use OpenTelemetry\SemConv\Version;
 use PDO;
+use PDOException;
 use PDOStatement;
 use Throwable;
+use WeakMap;
 
 /** @phan-file-suppress PhanUndeclaredClassMethod */
 class PDOInstrumentation
 {
     public const NAME = 'pdo';
     private const UNDEFINED = 'undefined';
+    private const OPERATION_START = 'pdo.operation.start';
+    private const OPERATION_ATTRIBUTES = 'pdo.operation.attributes';
+    private const METRIC_ATTRIBUTES = [
+        DbAttributes::DB_SYSTEM_NAME => true,
+        DbAttributes::DB_NAMESPACE => true,
+        ServerAttributes::SERVER_ADDRESS => true,
+        ServerAttributes::SERVER_PORT => true,
+    ];
+
+    /** @var WeakMap<MeterInterface, HistogramInterface>|null */
+    private static ?WeakMap $durationHistograms = null;
 
     public static function register(): void
     {
@@ -124,12 +146,16 @@ class PDOInstrumentation
                     $builder->setAttribute(DbAttributes::DB_QUERY_TEXT, $displayQuery);
                 }
                 $parent = Context::getCurrent();
-                $span = $builder->startSpan();
+                $start = Clock::getDefault()->now();
+                $span = $builder->setStartTimestamp($start)->startSpan();
 
                 $attributes = $pdoTracker->trackedAttributesForPdo($pdo);
                 $span->setAttributes($attributes);
 
-                Context::storage()->attach($span->storeInContext($parent));
+                $scope = Context::storage()->attach($span->storeInContext($parent));
+                if ($class === PDO::class) {
+                    self::trackOperation($scope, $start, $attributes);
+                }
 
                 if (class_exists('OpenTelemetry\Contrib\SqlCommenter\SqlCommenter') && is_string($query)) {
                     if (array_key_exists(DbAttributes::DB_SYSTEM_NAME, $attributes)) {
@@ -160,8 +186,8 @@ class PDOInstrumentation
 
                 return [];
             },
-            post: static function (PDO $pdo, array $params, mixed $statement, ?Throwable $exception) {
-                self::end($exception);
+            post: static function (PDO $pdo, array $params, mixed $retval, ?Throwable $exception) use ($instrumentation) {
+                self::end($exception, $instrumentation, $retval === false ? $pdo->errorInfo() : null);
             }
         );
 
@@ -182,12 +208,16 @@ class PDOInstrumentation
                     $builder->setAttribute(DbAttributes::DB_QUERY_TEXT, $displayQuery);
                 }
                 $parent = Context::getCurrent();
-                $span = $builder->startSpan();
+                $start = Clock::getDefault()->now();
+                $span = $builder->setStartTimestamp($start)->startSpan();
 
                 $attributes = $pdoTracker->trackedAttributesForPdo($pdo);
                 $span->setAttributes($attributes);
 
-                Context::storage()->attach($span->storeInContext($parent));
+                $scope = Context::storage()->attach($span->storeInContext($parent));
+                if ($class === PDO::class) {
+                    self::trackOperation($scope, $start, $attributes);
+                }
 
                 if (class_exists('OpenTelemetry\Contrib\SqlCommenter\SqlCommenter') && is_string($query)) {
                     if (array_key_exists(DbAttributes::DB_SYSTEM_NAME, $attributes)) {
@@ -218,8 +248,8 @@ class PDOInstrumentation
 
                 return [];
             },
-            post: static function (PDO $pdo, array $params, mixed $statement, ?Throwable $exception) {
-                self::end($exception);
+            post: static function (PDO $pdo, array $params, mixed $retval, ?Throwable $exception) use ($instrumentation) {
+                self::end($exception, $instrumentation, $retval === false ? $pdo->errorInfo() : null);
             }
         );
 
@@ -246,7 +276,7 @@ class PDOInstrumentation
                     $pdoTracker->trackStatement($statement, $pdo, Span::getCurrent()->getContext());
                 }
 
-                self::end($exception);
+                self::end($exception, errorInfo: $statement === false ? $pdo->errorInfo() : null);
             }
         );
 
@@ -265,8 +295,8 @@ class PDOInstrumentation
 
                 Context::storage()->attach($span->storeInContext($parent));
             },
-            post: static function (PDO $pdo, array $params, mixed $statement, ?Throwable $exception) {
-                self::end($exception);
+            post: static function (PDO $pdo, array $params, mixed $retval, ?Throwable $exception) {
+                self::end($exception, errorInfo: $retval === false ? $pdo->errorInfo() : null);
             }
         );
 
@@ -285,8 +315,8 @@ class PDOInstrumentation
 
                 Context::storage()->attach($span->storeInContext($parent));
             },
-            post: static function (PDO $pdo, array $params, mixed $statement, ?Throwable $exception) {
-                self::end($exception);
+            post: static function (PDO $pdo, array $params, mixed $retval, ?Throwable $exception) {
+                self::end($exception, errorInfo: $retval === false ? $pdo->errorInfo() : null);
             }
         );
 
@@ -305,8 +335,8 @@ class PDOInstrumentation
 
                 Context::storage()->attach($span->storeInContext($parent));
             },
-            post: static function (PDO $pdo, array $params, mixed $statement, ?Throwable $exception) {
-                self::end($exception);
+            post: static function (PDO $pdo, array $params, mixed $retval, ?Throwable $exception) {
+                self::end($exception, errorInfo: $retval === false ? $pdo->errorInfo() : null);
             }
         );
 
@@ -355,11 +385,15 @@ class PDOInstrumentation
                     $builder->addLink($spanContext);
                 }
                 $parent = Context::getCurrent();
-                $span = $builder->startSpan();
-                Context::storage()->attach($span->storeInContext($parent));
+                $start = Clock::getDefault()->now();
+                $span = $builder->setStartTimestamp($start)->startSpan();
+                $scope = Context::storage()->attach($span->storeInContext($parent));
+                if ($class === PDOStatement::class) {
+                    self::trackOperation($scope, $start, $attributes);
+                }
             },
-            post: static function (PDOStatement $statement, array $params, mixed $retval, ?Throwable $exception) {
-                self::end($exception);
+            post: static function (PDOStatement $statement, array $params, mixed $retval, ?Throwable $exception) use ($instrumentation) {
+                self::end($exception, $instrumentation, $retval === false ? $statement->errorInfo() : null);
             }
         );
     }
@@ -378,7 +412,11 @@ class PDOInstrumentation
                     ->setAttribute(CodeAttributes::CODE_FILE_PATH, $filename)
                     ->setAttribute(CodeAttributes::CODE_LINE_NUMBER, $lineno);
     }
-    private static function end(?Throwable $exception): void
+    /**
+     * @param array|null $errorInfo set when the operation returned false, as it
+     *     does without throwing in PDO::ERRMODE_SILENT and PDO::ERRMODE_WARNING
+     */
+    private static function end(?Throwable $exception, ?CachedInstrumentation $instrumentation = null, ?array $errorInfo = null): void
     {
         $scope = Context::storage()->scope();
         if (!$scope) {
@@ -389,9 +427,108 @@ class PDOInstrumentation
         if ($exception) {
             $span->recordException($exception);
             $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+        } elseif ($errorInfo !== null) {
+            $span->setStatus(StatusCode::STATUS_ERROR, isset($errorInfo[2]) ? (string) $errorInfo[2] : null);
         }
 
-        $span->end();
+        $start = $scope[self::OPERATION_START] ?? null;
+        if ($instrumentation === null || !is_int($start)) {
+            $span->end();
+
+            return;
+        }
+
+        $end = Clock::getDefault()->now();
+        $span->end($end);
+        /** @var array<non-empty-string, bool|int|float|string|array|null> $attributes */
+        $attributes = $scope[self::OPERATION_ATTRIBUTES];
+        self::recordDuration($instrumentation, $end - $start, $attributes, $exception, $errorInfo, $scope->context());
+    }
+
+    /**
+     * Operations without a known db.system.name, such as on a statement that
+     * PDO::query() returned, are not recorded, as the attribute is required.
+     *
+     * @param array<non-empty-string, bool|int|float|string|array|null> $attributes
+     */
+    private static function trackOperation(ContextStorageScopeInterface $scope, int $start, array $attributes): void
+    {
+        if (!isset($attributes[DbAttributes::DB_SYSTEM_NAME])) {
+            return;
+        }
+        $scope[self::OPERATION_START] = $start;
+        $scope[self::OPERATION_ATTRIBUTES] = array_intersect_key($attributes, self::METRIC_ATTRIBUTES);
+    }
+
+    /**
+     * @param array<non-empty-string, bool|int|float|string|array|null> $attributes
+     * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.36.0/docs/database/database-metrics.md#metric-dbclientoperationduration
+     */
+    private static function recordDuration(
+        CachedInstrumentation $instrumentation,
+        int $durationNanos,
+        array $attributes,
+        ?Throwable $exception,
+        ?array $errorInfo,
+        ContextInterface $context,
+    ): void {
+        $histogram = self::durationHistogram($instrumentation);
+        if (!$histogram->isEnabled()) {
+            return;
+        }
+
+        if ($exception !== null || $errorInfo !== null) {
+            if ($exception instanceof PDOException) {
+                $errorInfo = $exception->errorInfo;
+            }
+            $statusCode = $errorInfo !== null ? self::responseStatusCode($errorInfo, $attributes[DbAttributes::DB_SYSTEM_NAME] ?? null) : null;
+            if ($statusCode !== null) {
+                $attributes[DbAttributes::DB_RESPONSE_STATUS_CODE] = $statusCode;
+            }
+            $attributes[ErrorAttributes::ERROR_TYPE] = $statusCode ?? ($exception !== null ? $exception::class : ErrorAttributes::ERROR_TYPE_VALUE_OTHER);
+        }
+
+        $histogram->record($durationNanos / ClockInterface::NANOS_PER_SECOND, $attributes, $context);
+    }
+
+    /**
+     * Kept per meter. Dropping the instrument releases its streams under an
+     * immediate staleness handler, and one instance kept for good would stay
+     * a no-op when the meter provider is set up after the first operation.
+     */
+    private static function durationHistogram(CachedInstrumentation $instrumentation): HistogramInterface
+    {
+        $meter = $instrumentation->meter();
+        /** @psalm-suppress PropertyTypeCoercion */
+        self::$durationHistograms ??= new WeakMap();
+
+        return self::$durationHistograms[$meter] ??= $meter->createHistogram(
+            DbMetrics::DB_CLIENT_OPERATION_DURATION,
+            's',
+            'Duration of database client operations.',
+            ['ExplicitBucketBoundaries' => [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10]],
+        );
+    }
+
+    /**
+     * PostgreSQL reports SQLSTATE codes. Other systems have more specific
+     * driver codes, which are preferred when present.
+     *
+     * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.36.0/docs/database/sql.md
+     * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.36.0/docs/database/oracledb.md
+     */
+    private static function responseStatusCode(array $errorInfo, mixed $system): ?string
+    {
+        /** @var mixed $sqlState */
+        $sqlState = $errorInfo[0] ?? null;
+        /** @var mixed $driverCode */
+        $driverCode = $errorInfo[1] ?? null;
+        if ($system === 'oracle.db' && is_int($driverCode)) {
+            return sprintf('ORA-%05d', $driverCode);
+        }
+        $code = $system === 'postgresql' ? $sqlState : ($driverCode ?? $sqlState);
+
+        return is_int($code) || (is_string($code) && $code !== '') ? (string) $code : null;
     }
 
     private static function isDistributeStatementToLinkedSpansEnabled(): bool

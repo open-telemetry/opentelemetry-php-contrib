@@ -144,4 +144,32 @@ class PDOTrackerTest extends TestCase
             ],
         ];
     }
+
+    /**
+     * @dataProvider driverNameProvider
+     * @see https://github.com/open-telemetry/semantic-conventions/blob/v1.36.0/docs/database/database-spans.md#notes-and-well-known-identifiers-for-dbsystemname
+     */
+    public function test_map_driver_name_to_attribute(?string $driverName, string $expected): void
+    {
+        $method = new ReflectionMethod(PDOTracker::class, 'mapDriverNameToAttribute');
+
+        $this->assertSame($expected, $method->invoke(null, $driverName));
+    }
+
+    /**
+     * @return array<string, array{?string, string}>
+     */
+    public function driverNameProvider(): array
+    {
+        return [
+            'mysql' => ['mysql', 'mysql'],
+            'pgsql' => ['pgsql', 'postgresql'],
+            'sqlite' => ['sqlite', 'sqlite'],
+            'sqlsrv' => ['sqlsrv', 'microsoft.sql_server'],
+            'oci' => ['oci', 'oracle.db'],
+            'ibm' => ['ibm', 'ibm.db2'],
+            'unknown' => ['odbc', 'other_sql'],
+            'none' => [null, 'other_sql'],
+        ];
+    }
 }
