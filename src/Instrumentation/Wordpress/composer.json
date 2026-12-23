@@ -9,23 +9,31 @@
   "minimum-stability": "dev",
   "prefer-stable": true,
   "require": {
-    "php": "^8.1",
+    "php": "^8.2",
     "ext-opentelemetry": "*",
-    "open-telemetry/api": "^1.0",
+    "open-telemetry/api": "^1.14",
+    "open-telemetry/opentelemetry-config-http": "^0.7",
     "open-telemetry/sem-conv": "^1.38",
     "nyholm/psr7": "^1",
     "nyholm/psr7-server": "^1",
-    "psr/http-message": "2.0"
+    "psr/http-message": "2.0",
+    "tbachert/spi": "^1.0.5"
   },
   "require-dev": {
     "friendsofphp/php-cs-fixer": "^3",
+    "open-telemetry/sdk": "^1.20",
+    "open-telemetry/sdk-configuration": "^0.13 || ^1.0",
+    "open-telemetry/test-utils": "^0.4",
     "phan/phan": "^6.0",
     "php-http/mock-client": "*",
-    "phpstan/phpstan": "^1.1",
-    "phpstan/phpstan-phpunit": "^1.0",
+    "phpstan/phpstan": "^2.2",
+    "phpstan/phpstan-phpunit": "^2.0",
     "psalm/plugin-phpunit": "^0.19.2 || ^0.22",
-    "phpunit/phpunit": "^9.5",
+    "phpunit/phpunit": "^10.5 || ^11 || ^12 || ^13",
     "vimeo/psalm": "6.4.0 || ^7.0"
+  },
+  "conflict": {
+    "open-telemetry/sdk": "<1.20"
   },
   "autoload": {
     "psr-4": {
@@ -38,6 +46,17 @@
   "autoload-dev": {
     "psr-4": {
       "OpenTelemetry\\Tests\\Instrumentation\\Wordpress\\": "tests/"
+    }
+  },
+  "extra": {
+    "spi-config": {
+      "autoload-files": true
+    }
+  },
+  "config": {
+    "allow-plugins": {
+      "php-http/discovery": false,
+      "tbachert/spi": true
     }
   }
 }

@@ -1,0 +1,44 @@
+--TEST--
+The root span records a 5xx response as an error when the request ends
+--DESCRIPTION--
+The root span ends in a shutdown function. It is only exported if that runs
+before the SDK's own shutdown flushes the span processor.
+--ENV--
+OTEL_PHP_AUTOLOAD_ENABLED=true
+OTEL_TRACES_EXPORTER=console
+OTEL_METRICS_EXPORTER=none
+OTEL_LOGS_EXPORTER=none
+OTEL_PHP_DETECTORS=none
+OTEL_PHP_TRACES_PROCESSOR=batch
+--FILE--
+<?php
+$_SERVER['REQUEST_METHOD'] = 'GET';
+
+require dirname(__DIR__, 2) . '/vendor/autoload.php';
+require dirname(__DIR__) . '/Integration/Fixtures/wordpress.php';
+
+function is_admin(): bool
+{
+    return true;
+}
+
+wp_initial_constants();
+http_response_code(500);
+?>
+--EXPECTF--
+[
+    {
+        "name": "GET",
+%A
+        "kind": "KIND_SERVER",
+%A
+            "wp.is_admin": true,
+            "http.response.status_code": 500,
+            "error.type": "500"
+        },
+        "status": {
+            "code": "Error",
+            "description": ""
+        },
+%A
+]

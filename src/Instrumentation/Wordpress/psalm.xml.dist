@@ -18,15 +18,22 @@
                 <directory name="./src"/>
             </errorLevel>
         </ArgumentTypeCoercion>
-        <UnusedFunctionCall>
-            <errorLevel type="suppress">
-                <directory name="./src"/>
-            </errorLevel>
-        </UnusedFunctionCall>
         <UnusedClass>
             <errorLevel type="suppress">
                 <directory name="./src"/>
             </errorLevel>
         </UnusedClass>
+        <PossiblyUnusedParam>
+            <errorLevel type="suppress">
+                <file name="./tests/Integration/Fixtures/wordpress.php"/>
+            </errorLevel>
+        </PossiblyUnusedParam>
+        <PossiblyUnusedReturnValue>
+            <errorLevel type="suppress">
+                <file name="./tests/Integration/Fixtures/wordpress.php"/>
+            </errorLevel>
+        </PossiblyUnusedReturnValue>
+        <MissingOverrideAttribute errorLevel="suppress"/>
+        <MoreSpecificImplementedParamType errorLevel="suppress"/>
     </issueHandlers>
 </psalm>
