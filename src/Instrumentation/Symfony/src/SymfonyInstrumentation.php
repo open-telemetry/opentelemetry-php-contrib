@@ -123,8 +123,18 @@ final class SymfonyInstrumentation
                 $type = $params[1] ?? HttpKernelInterface::MAIN_REQUEST;
                 $isSubRequest = ($type === HttpKernelInterface::SUB_REQUEST);
 
-                // MAIN_REQUEST without exception: let terminate() handle everything
+                // MAIN_REQUEST without exception: terminate() ends the span. The response is sent
+                // before terminate() runs, so traceresponse has to be added here.
                 if (!$isSubRequest && null === $exception) {
+                    $span = $scope->context()->get(self::mainRequestSpan());
+                    if (null !== $response && $span instanceof SpanInterface) {
+                        Globals::responsePropagator()->inject(
+                            $response,
+                            ResponsePropagationSetter::instance(),
+                            $span->storeInContext($scope->context()),
+                        );
+                    }
+
                     return;
                 }
 
@@ -204,9 +214,6 @@ final class SymfonyInstrumentation
                 }
 
                 $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE, $contentLength);
-
-                $prop = Globals::responsePropagator();
-                $prop->inject($response, ResponsePropagationSetter::instance(), $scope->context());
 
                 $span->end();
             }

@@ -8,6 +8,7 @@ use ArrayObject;
 use OpenTelemetry\API\Instrumentation\Configurator;
 use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
 use OpenTelemetry\Context\ScopeInterface;
+use OpenTelemetry\Contrib\Propagation\TraceResponse\TraceResponsePropagator;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
@@ -32,6 +33,7 @@ abstract class AbstractTest extends TestCase
         $this->scope = Configurator::create()
             ->withTracerProvider($tracerProvider)
             ->withPropagator(TraceContextPropagator::getInstance())
+            ->withResponsePropagator(TraceResponsePropagator::getInstance())
             ->activate();
     }
 
