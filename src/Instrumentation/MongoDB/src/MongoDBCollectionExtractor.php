@@ -10,6 +10,11 @@ final class MongoDBCollectionExtractor
     {
         $fields = (array) $command;
 
+        // explain wraps the command it explains, which names the collection.
+        if (array_key_first($fields) === 'explain' && is_object($fields['explain'])) {
+            return self::extract($fields['explain']);
+        }
+
         // getMore names the cursor ID first and the collection in its own field.
         /** @var mixed $maybeCollectionName */
         $maybeCollectionName = array_key_first($fields) === 'getMore'

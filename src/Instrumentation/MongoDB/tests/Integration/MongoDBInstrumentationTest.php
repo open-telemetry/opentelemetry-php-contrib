@@ -6,6 +6,7 @@ namespace OpenTelemetry\Tests\Instrumentation\MongoDB\tests\Integration;
 
 use ArrayObject;
 use MongoDB\Driver\BulkWrite;
+use MongoDB\Driver\Command;
 use MongoDB\Driver\Manager;
 use MongoDB\Driver\Query;
 use MongoDB\Operation\FindOne;
@@ -117,5 +118,24 @@ final class MongoDBInstrumentationTest extends TestCase
             self::assertSame('MongoDB ' . self::COLLECTION_NAME . '.getMore', $span->getName());
             self::assertSame(self::COLLECTION_NAME, $span->getAttributes()->get(DbAttributes::DB_COLLECTION_NAME));
         }
+    }
+
+    public function test_mongodb_explain_records_collection_name(): void
+    {
+        $manager = new Manager($this->uri);
+
+        $manager->executeCommand(self::DATABASE_NAME, new Command([
+            'explain' => ['find' => self::COLLECTION_NAME, 'filter' => new \stdClass()],
+            'verbosity' => 'queryPlanner',
+        ]));
+
+        $explainSpans = array_values(array_filter(
+            iterator_to_array($this->storage),
+            static fn (ImmutableSpan $span): bool => $span->getAttributes()->get(DbAttributes::DB_OPERATION_NAME) === 'explain',
+        ));
+
+        self::assertCount(1, $explainSpans);
+        self::assertSame('MongoDB ' . self::COLLECTION_NAME . '.explain', $explainSpans[0]->getName());
+        self::assertSame(self::COLLECTION_NAME, $explainSpans[0]->getAttributes()->get(DbAttributes::DB_COLLECTION_NAME));
     }
 }
