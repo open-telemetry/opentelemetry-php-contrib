@@ -11,12 +11,16 @@
   "require": {
     "php": "^8.1",
     "monolog/monolog": "^1.1|^2|^3",
-    "open-telemetry/api": "^1.8"
+    "open-telemetry/api": "^1.8",
+    "tbachert/spi": "^1.0.5"
   },
   "autoload": {
     "psr-4": {
       "OpenTelemetry\\Contrib\\Logs\\Monolog\\": "src/"
-    }
+    },
+    "files": [
+      "_register.php"
+    ]
   },
   "require-dev": {
     "friendsofphp/php-cs-fixer": "^3",
@@ -25,24 +29,25 @@
     "nyholm/psr7": "^1.6",
     "open-telemetry/exporter-otlp": ">=1.0",
     "open-telemetry/sdk": ">=1.0",
+    "open-telemetry/sdk-configuration": "^0.8 || ^0.9 || ^0.10",
     "phan/phan": "^6.0",
     "phpbench/phpbench": "^1.2",
     "phpstan/phpstan": "^1.1",
     "phpstan/phpstan-phpunit": "^1.0",
     "psalm/plugin-phpunit": "^0.19.2 || ^0.22",
     "phpunit/phpunit": "^9.5",
+    "symfony/yaml": "^6.4 || ^7.0 || ^8.0",
     "vimeo/psalm": "^6.4 || ^7.0"
   },
   "config": {
     "allow-plugins": {
-      "php-http/discovery": false
+      "php-http/discovery": false,
+      "tbachert/spi": true
     }
   },
   "extra": {
-    "spi": {
-      "OpenTelemetry\\API\\Configuration\\ConfigEnv\\EnvComponentLoader": [
-        "OpenTelemetry\\Contrib\\Logs\\Monolog\\ConfigEnv\\HandlerEnvLoader"
-      ]
+    "spi-config": {
+      "autoload-files": true
     }
   }
 }
