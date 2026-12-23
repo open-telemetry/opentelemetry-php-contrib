@@ -11,3 +11,8 @@
 
 - The `db.client.operation.duration` histogram, for `PDO::query`, `PDO::exec` and `PDOStatement::execute`. The
   README lists its attributes.
+
+### Fixed
+
+- Spans get an error status when an operation returns `false` in `PDO::ERRMODE_SILENT` or `PDO::ERRMODE_WARNING`.
+  They only got one when it threw.

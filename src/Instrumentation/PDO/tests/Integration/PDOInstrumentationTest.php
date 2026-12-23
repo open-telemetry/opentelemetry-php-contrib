@@ -8,6 +8,7 @@ use ArrayObject;
 use OpenTelemetry\API\Instrumentation\Configurator;
 use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
@@ -402,5 +403,53 @@ class PDOInstrumentationTest extends TestCase
                 ],
             ]
         );
+    }
+
+    /**
+     * @dataProvider errorModesWithoutExceptions
+     */
+    public function test_failure_without_exception_sets_span_error_status(int $errorMode): void
+    {
+        $db = self::createDB();
+        $db->exec('PRAGMA foreign_keys = ON');
+        $db->exec('CREATE TABLE parent (id INTEGER PRIMARY KEY)');
+        $db->exec('CREATE TABLE child (parent_id INTEGER NOT NULL REFERENCES parent(id) DEFERRABLE INITIALLY DEFERRED)');
+        $db->setAttribute(PDO::ATTR_ERRMODE, $errorMode);
+        $statement = $db->prepare('INSERT INTO child (parent_id) VALUES (NULL)');
+        $this->assertNotFalse($statement);
+        $this->storage->exchangeArray([]);
+
+        $this->assertFalse(@$db->query('SELECT * FROM missing'));
+        $this->assertFalse(@$db->exec('DELETE FROM missing'));
+        $this->assertFalse(@$statement->execute());
+        $this->assertFalse(@$db->prepare('SELECT * FROM missing'));
+        $db->beginTransaction();
+        $db->exec('INSERT INTO child (parent_id) VALUES (1)');
+        $this->assertFalse(@$db->commit());
+
+        $statuses = [];
+        foreach ($this->storage as $span) {
+            $statuses[] = [$span->getName(), $span->getStatus()->getCode(), $span->getStatus()->getDescription()];
+        }
+        $this->assertSame([
+            ['PDO::query', StatusCode::STATUS_ERROR, 'no such table: missing'],
+            ['PDO::exec', StatusCode::STATUS_ERROR, 'no such table: missing'],
+            ['PDOStatement::execute', StatusCode::STATUS_ERROR, 'NOT NULL constraint failed: child.parent_id'],
+            ['PDO::prepare', StatusCode::STATUS_ERROR, 'no such table: missing'],
+            ['PDO::beginTransaction', StatusCode::STATUS_UNSET, ''],
+            ['PDO::exec', StatusCode::STATUS_UNSET, ''],
+            ['PDO::commit', StatusCode::STATUS_ERROR, 'FOREIGN KEY constraint failed'],
+        ], $statuses);
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public function errorModesWithoutExceptions(): array
+    {
+        return [
+            'silent' => [PDO::ERRMODE_SILENT],
+            'warning' => [PDO::ERRMODE_WARNING],
+        ];
     }
 }

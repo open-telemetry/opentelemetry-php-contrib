@@ -400,4 +400,21 @@ class PDOMetricsTest extends TestCase
         $this->assertCount(1, $points);
         $this->assertSame(1, $points[0]->count);
     }
+
+    public function test_exemplar_links_to_the_operation_span(): void
+    {
+        $this->activate();
+        $db = $this->createDB();
+        $this->durationPoints();
+
+        $db->query('SELECT * FROM technology');
+
+        $points = $this->durationPoints();
+        $this->assertCount(1, $points);
+        $spanIds = [];
+        foreach ($points[0]->exemplars as $exemplar) {
+            $spanIds[] = $exemplar->spanId;
+        }
+        $this->assertSame([$this->lastSpan('PDO::query')->getSpanId()], $spanIds);
+    }
 }

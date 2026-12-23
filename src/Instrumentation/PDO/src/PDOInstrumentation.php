@@ -14,6 +14,7 @@ use OpenTelemetry\API\Trace\SpanBuilderInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\Context\ContextInterface;
 use OpenTelemetry\Context\ContextStorageScopeInterface;
 use function OpenTelemetry\Instrumentation\hook;
 use OpenTelemetry\SDK\Common\Configuration\Configuration;
@@ -275,7 +276,7 @@ class PDOInstrumentation
                     $pdoTracker->trackStatement($statement, $pdo, Span::getCurrent()->getContext());
                 }
 
-                self::end($exception);
+                self::end($exception, errorInfo: $statement === false ? $pdo->errorInfo() : null);
             }
         );
 
@@ -294,8 +295,8 @@ class PDOInstrumentation
 
                 Context::storage()->attach($span->storeInContext($parent));
             },
-            post: static function (PDO $pdo, array $params, mixed $statement, ?Throwable $exception) {
-                self::end($exception);
+            post: static function (PDO $pdo, array $params, mixed $retval, ?Throwable $exception) {
+                self::end($exception, errorInfo: $retval === false ? $pdo->errorInfo() : null);
             }
         );
 
@@ -314,8 +315,8 @@ class PDOInstrumentation
 
                 Context::storage()->attach($span->storeInContext($parent));
             },
-            post: static function (PDO $pdo, array $params, mixed $statement, ?Throwable $exception) {
-                self::end($exception);
+            post: static function (PDO $pdo, array $params, mixed $retval, ?Throwable $exception) {
+                self::end($exception, errorInfo: $retval === false ? $pdo->errorInfo() : null);
             }
         );
 
@@ -334,8 +335,8 @@ class PDOInstrumentation
 
                 Context::storage()->attach($span->storeInContext($parent));
             },
-            post: static function (PDO $pdo, array $params, mixed $statement, ?Throwable $exception) {
-                self::end($exception);
+            post: static function (PDO $pdo, array $params, mixed $retval, ?Throwable $exception) {
+                self::end($exception, errorInfo: $retval === false ? $pdo->errorInfo() : null);
             }
         );
 
@@ -426,6 +427,8 @@ class PDOInstrumentation
         if ($exception) {
             $span->recordException($exception);
             $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+        } elseif ($errorInfo !== null) {
+            $span->setStatus(StatusCode::STATUS_ERROR, isset($errorInfo[2]) ? (string) $errorInfo[2] : null);
         }
 
         $start = $scope[self::OPERATION_START] ?? null;
@@ -439,7 +442,7 @@ class PDOInstrumentation
         $span->end($end);
         /** @var array<non-empty-string, bool|int|float|string|array|null> $attributes */
         $attributes = $scope[self::OPERATION_ATTRIBUTES];
-        self::recordDuration($instrumentation, $end - $start, $attributes, $exception, $errorInfo);
+        self::recordDuration($instrumentation, $end - $start, $attributes, $exception, $errorInfo, $scope->context());
     }
 
     /**
@@ -467,6 +470,7 @@ class PDOInstrumentation
         array $attributes,
         ?Throwable $exception,
         ?array $errorInfo,
+        ContextInterface $context,
     ): void {
         $histogram = self::durationHistogram($instrumentation);
         if (!$histogram->isEnabled()) {
@@ -484,7 +488,7 @@ class PDOInstrumentation
             $attributes[ErrorAttributes::ERROR_TYPE] = $statusCode ?? ($exception !== null ? $exception::class : ErrorAttributes::ERROR_TYPE_VALUE_OTHER);
         }
 
-        $histogram->record($durationNanos / ClockInterface::NANOS_PER_SECOND, $attributes);
+        $histogram->record($durationNanos / ClockInterface::NANOS_PER_SECOND, $attributes, $context);
     }
 
     /**
