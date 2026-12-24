@@ -26,6 +26,7 @@ use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Incubating\Attributes\DbIncubatingAttributes;
@@ -108,7 +109,12 @@ final class MongoDBInstrumentationSubscriber implements CommandSubscriber, SDAMS
 
     public function commandSucceeded(CommandSucceededEvent $event): void
     {
-        self::endSpan();
+        // A write that the server rejects, such as one with a duplicate key, still succeeds as a command:
+        // the reply carries the errors, and the driver throws them to the application afterwards.
+        $writeErrors = in_array($event->getCommandName(), MongoDBWriteErrors::COMMANDS, true)
+            ? MongoDBWriteErrors::fromReply($event->getReply())
+            : null;
+        self::endSpan(null, $writeErrors);
     }
 
     public function commandFailed(CommandFailedEvent $event): void
@@ -125,7 +131,7 @@ final class MongoDBInstrumentationSubscriber implements CommandSubscriber, SDAMS
             ->spanBuilder($name);
     }
 
-    private static function endSpan(?Throwable $exception = null): void
+    private static function endSpan(?Throwable $exception = null, ?MongoDBWriteErrors $writeErrors = null): void
     {
         $scope = Context::storage()->scope();
         if ($scope === null) {
@@ -137,6 +143,10 @@ final class MongoDBInstrumentationSubscriber implements CommandSubscriber, SDAMS
         if ($exception) {
             $span->recordException($exception);
             $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+        } elseif ($writeErrors !== null) {
+            $span->setAttribute(DbAttributes::DB_RESPONSE_STATUS_CODE, $writeErrors->code);
+            $span->setAttribute(ErrorAttributes::ERROR_TYPE, $writeErrors->code ?? ErrorAttributes::ERROR_TYPE_VALUE_OTHER);
+            $span->setStatus(StatusCode::STATUS_ERROR, $writeErrors->description);
         }
 
         $span->end();
