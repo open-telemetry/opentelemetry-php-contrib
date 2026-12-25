@@ -8,6 +8,7 @@ use Cake\TestSuite\IntegrationTestTrait;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
+use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
 
 /**
  * @covers \OpenTelemetry\Contrib\Instrumentation\CakePHP\CakePHPInstrumentation
@@ -103,6 +104,30 @@ class CakePHPInstrumentationTest extends TestCase
         $span = $this->storage[1];
         $attributes = $span->getAttributes()->toArray();
         $this->assertSame('/{controller}/{action}/*', $attributes['http.route']);
+    }
+
+    public function test_body_sizes_are_integers(): void
+    {
+        $this->configRequest(['headers' => ['Accept' => 'application/json', 'Content-Length' => '3']]);
+        $this->get('/article/contentLength');
+
+        $this->assertCount(2, $this->storage);
+        $controllerAttributes = $this->storage[0]->getAttributes();
+        $this->assertSame(7, $controllerAttributes->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+        $serverAttributes = $this->storage[1]->getAttributes();
+        $this->assertSame(3, $serverAttributes->get(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
+        $this->assertSame(7, $serverAttributes->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+    }
+
+    public function test_body_sizes_are_left_out_without_content_length(): void
+    {
+        $this->get('/article');
+
+        $this->assertCount(2, $this->storage);
+        foreach ($this->storage as $span) {
+            $this->assertFalse($span->getAttributes()->has(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
+            $this->assertFalse($span->getAttributes()->has(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+        }
     }
 
     public function test_response_code_4xx_does_not_set_error_status(): void

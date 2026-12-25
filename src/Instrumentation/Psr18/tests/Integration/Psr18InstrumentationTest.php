@@ -9,6 +9,7 @@ use Nyholm\Psr7\Response;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
+use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
 use OpenTelemetry\TestUtils\TestState;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -63,6 +64,26 @@ class Psr18InstrumentationTest extends TestCase
         $this->assertSame($method, $span->getAttributes()->get(HttpAttributes::HTTP_REQUEST_METHOD));
         $this->assertTrue($span->getAttributes()->has(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
         $this->assertSame($statusCode, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
+    }
+
+    public function test_body_sizes_are_integers(): void
+    {
+        $this->client->method('sendRequest')->willReturn(new Response(200, ['Content-Length' => '5']));
+        $this->client->sendRequest(new Request('POST', 'http://example.com/foo', ['Content-Length' => '4'], 'body'));
+
+        $attributes = $this->spanStorage[0]->getAttributes();
+        $this->assertSame(4, $attributes->get(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
+        $this->assertSame(5, $attributes->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+    }
+
+    public function test_body_sizes_are_left_out_without_content_length(): void
+    {
+        $this->client->method('sendRequest')->willReturn(new Response(200));
+        $this->client->sendRequest(new Request('GET', 'http://example.com/foo'));
+
+        $attributes = $this->spanStorage[0]->getAttributes();
+        $this->assertFalse($attributes->has(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
+        $this->assertFalse($attributes->has(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
     }
 
     public static function requestProvider(): array

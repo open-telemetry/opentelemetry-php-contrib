@@ -47,6 +47,7 @@ class YiiInstrumentation
             ) use ($instrumentation) : void {
                 $request = $application->getRequest();
                 $parent = Globals::propagator()->extract($request, RequestPropagationGetter::instance());
+                $contentLength = $request->getHeaders()->get('Content-Length', null, true);
 
                 /** @psalm-suppress ArgumentTypeCoercion */
                 $spanBuilder = $instrumentation
@@ -59,7 +60,7 @@ class YiiInstrumentation
                     ->setAttribute(CodeAttributes::CODE_LINE_NUMBER, $lineno)
                     ->setAttribute(UrlAttributes::URL_FULL, $request->getAbsoluteUrl())
                     ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $request->getMethod())
-                    ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, $request->getHeaders()->get('Content-Length', null, true))
+                    ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, is_numeric($contentLength) ? (int) $contentLength : null)
                     ->setAttribute(UrlAttributes::URL_SCHEME, $request->getIsSecureConnection() ? 'https' : 'http');
 
                 $span = $spanBuilder->startSpan();
@@ -149,15 +150,15 @@ class YiiInstrumentation
         );
     }
 
-    protected static function getResponseLength(Response $response): ?string
+    protected static function getResponseLength(Response $response): ?int
     {
         $headerValue = $response->getHeaders()->get('Content-Length', null, true);
-        if (is_string($headerValue)) {
-            return $headerValue;
+        if (is_numeric($headerValue)) {
+            return (int) $headerValue;
         }
 
         if ($response->content != null) {
-            return (string) (strlen($response->content));
+            return strlen($response->content);
         }
 
         return null;

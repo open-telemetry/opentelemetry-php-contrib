@@ -58,6 +58,7 @@ class GuzzleInstrumentation
 
                 $propagator = Globals::propagator();
                 $parentContext = Context::getCurrent();
+                $contentLength = $request->getHeaderLine('Content-Length');
 
                 /** @psalm-suppress ArgumentTypeCoercion */
                 $spanBuilder = $instrumentation
@@ -69,7 +70,7 @@ class GuzzleInstrumentation
                     ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $request->getMethod())
                     ->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, $request->getProtocolVersion())
                     ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $request->getHeaderLine('User-Agent'))
-                    ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, $request->getHeaderLine('Content-Length'))
+                    ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, is_numeric($contentLength) ? (int) $contentLength : null)
                     ->setAttribute(ServerAttributes::SERVER_ADDRESS, $request->getUri()->getHost())
                     ->setAttribute(ServerAttributes::SERVER_PORT, $request->getUri()->getPort())
                     ->setAttribute(UrlAttributes::URL_PATH, $request->getUri()->getPath())
@@ -125,7 +126,8 @@ class GuzzleInstrumentation
                     onFulfilled: function (ResponseInterface $response) use ($span) {
                         $span->setAttribute(HttpAttributes::HTTP_RESPONSE_STATUS_CODE, $response->getStatusCode());
                         $span->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, $response->getProtocolVersion());
-                        $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE, $response->getHeaderLine('Content-Length'));
+                        $contentLength = $response->getHeaderLine('Content-Length');
+                        $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE, is_numeric($contentLength) ? (int) $contentLength : null);
 
                         foreach (self::getResponseHeadersToCapture() as $header) {
                             if ($response->hasHeader($header)) {

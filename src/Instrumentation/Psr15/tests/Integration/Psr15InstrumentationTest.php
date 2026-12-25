@@ -18,6 +18,7 @@ use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
+use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -81,6 +82,25 @@ class Psr15InstrumentationTest extends TestCase
         $this->assertSame($traceId, $span->getParentContext()->getTraceId());
         $this->assertSame($spanId, $span->getParentContext()->getSpanId());
         $this->assertTrue($span->getParentContext()->isSampled());
+    }
+
+    public function test_body_sizes_are_integers(): void
+    {
+        $this->createHandler(response: new Response(200, ['Content-Length' => '5']))
+            ->handle($this->request->withHeader('Content-Length', '4'));
+
+        $attributes = $this->storage->offsetGet(0)->getAttributes();
+        $this->assertSame(4, $attributes->get(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
+        $this->assertSame(5, $attributes->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+    }
+
+    public function test_body_sizes_are_left_out_without_content_length(): void
+    {
+        $this->createHandler()->handle($this->request);
+
+        $attributes = $this->storage->offsetGet(0)->getAttributes();
+        $this->assertFalse($attributes->has(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
+        $this->assertFalse($attributes->has(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
     }
 
     public function test_request_handler_when_span_already_in_request_attributes(): void
@@ -196,13 +216,15 @@ class Psr15InstrumentationTest extends TestCase
         }
     }
 
-    private function createHandler(?Exception $e = null): RequestHandlerInterface
+    private function createHandler(?Exception $e = null, ?ResponseInterface $response = null): RequestHandlerInterface
     {
-        return new class($e) implements RequestHandlerInterface {
+        return new class($e, $response) implements RequestHandlerInterface {
             private ?Exception $exception;
-            public function __construct(?Exception $exception = null)
+            private ?ResponseInterface $response;
+            public function __construct(?Exception $exception = null, ?ResponseInterface $response = null)
             {
                 $this->exception = $exception;
+                $this->response = $response;
             }
             public function handle(ServerRequestInterface $request): ResponseInterface
             {
@@ -212,7 +234,7 @@ class Psr15InstrumentationTest extends TestCase
                 $span = $request->getAttribute(SpanInterface::class);
                 Assert::assertInstanceOf(Span::class, $span);
 
-                return new Response();
+                return $this->response ?? new Response();
             }
         };
     }

@@ -36,6 +36,15 @@ class CodeIgniterInstrumentationTest extends AbstractTest
         $this->assertEquals(200, $attributes->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
         $this->assertEquals('1.1', $attributes->get(NetworkAttributes::NETWORK_PROTOCOL_VERSION));
         $this->assertGreaterThan(0, $attributes->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+        $this->assertFalse($attributes->has(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
+    }
+
+    public function test_request_body_size_is_an_integer()
+    {
+        $this->withRoutes([['get', 'home', 'Home::index']])->withHeaders(['Content-Length' => '3'])->get('home');
+
+        $this->assertCount(1, $this->storage);
+        $this->assertSame(3, $this->storage[0]->getAttributes()->get(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
     }
 
     public function test_exception()
