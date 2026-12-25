@@ -15,6 +15,7 @@ use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
 use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
+use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use PHPUnit\Framework\TestCase;
@@ -151,6 +152,7 @@ class CurlInstrumentationTest extends TestCase
         $this->assertEquals('cURL error (6)', $span->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
         $this->assertEquals('GET', $span->getAttributes()->get(HttpAttributes::HTTP_REQUEST_METHOD));
         $this->assertEquals('http://gugugaga.gugugaga/', $span->getAttributes()->get(UrlAttributes::URL_FULL));
+        $this->assertFalse($span->getAttributes()->has(NetworkAttributes::NETWORK_PROTOCOL_VERSION));
     }
 
     public function test_curl_exec(): void
@@ -166,6 +168,24 @@ class CurlInstrumentationTest extends TestCase
         $this->assertEquals(200, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
         $this->assertEqualsIgnoringCase('http', $span->getAttributes()->get(UrlAttributes::URL_SCHEME));
         $this->assertEquals(80, $span->getAttributes()->get(ServerAttributes::SERVER_PORT));
+        $this->assertSame('1.1', $span->getAttributes()->get(NetworkAttributes::NETWORK_PROTOCOL_VERSION));
+    }
+
+    public function test_curl_exec_http2(): void
+    {
+        if ((curl_version()['features'] & CURL_VERSION_HTTP2) === 0) {
+            $this->markTestSkipped('curl was built without HTTP/2');
+        }
+
+        $ch = curl_init('https://example.com/');
+        $this->assertInstanceOf(CurlHandle::class, $ch);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+        curl_setopt($ch, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_2TLS);
+        curl_exec($ch);
+
+        $this->assertCount(1, $this->storage);
+        $span = $this->storage->offsetGet(0);
+        $this->assertSame('2', $span->getAttributes()->get(NetworkAttributes::NETWORK_PROTOCOL_VERSION));
     }
 
     public function capture_headers_config_options_names_data_provider(): iterable
