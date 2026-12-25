@@ -15,6 +15,7 @@ use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
+use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use PHPUnit\Framework\TestCase;
@@ -77,6 +78,7 @@ class CurlMultiInstrumentationTest extends TestCase
             $this->assertEquals(200, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
             $this->assertEqualsIgnoringCase('http', $span->getAttributes()->get(UrlAttributes::URL_SCHEME));
             $this->assertEquals(80, $span->getAttributes()->get(ServerAttributes::SERVER_PORT));
+            $this->assertSame('1.1', $span->getAttributes()->get(NetworkAttributes::NETWORK_PROTOCOL_VERSION));
         }
     }
 

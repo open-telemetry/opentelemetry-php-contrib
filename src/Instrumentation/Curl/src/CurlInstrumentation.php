@@ -19,6 +19,7 @@ use OpenTelemetry\SDK\Common\Configuration\Configuration;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
 use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
+use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
@@ -491,6 +492,14 @@ class CurlInstrumentation
         if (($value = $info['primary_port']) != 0) {
             $span->setAttribute(ServerAttributes::SERVER_PORT, $value);
         }
+        // The version of the last response, or 0 when there is none to tell, as for a protocol other than HTTP.
+        $span->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, match ($info['http_version']) {
+            CURL_HTTP_VERSION_1_0 => '1.0',
+            CURL_HTTP_VERSION_1_1 => '1.1',
+            CURL_HTTP_VERSION_2_0 => '2',
+            30 => '3', // CURL_HTTP_VERSION_3, which PHP defines from 8.4
+            default => null,
+        });
 
         /** @phpstan-ignore-next-line */
         if (($requestHeader = $info['request_header'] ?? null) != null) {
