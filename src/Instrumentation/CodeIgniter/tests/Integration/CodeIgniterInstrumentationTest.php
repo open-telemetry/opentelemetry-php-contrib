@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace OpenTelemetry\Tests\Instrumentation\CodeIgniter\tests\Integration;
 
 use CodeIgniter\Config\Services;
+use CodeIgniter\Exceptions\PageNotFoundException;
+use CodeIgniter\HTTP\Exceptions\RedirectException;
+use CodeIgniter\Security\Exceptions\SecurityException;
 use CodeIgniter\Test\FeatureTestTrait;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
@@ -58,6 +61,44 @@ class CodeIgniterInstrumentationTest extends AbstractTest
         return [
             'client error' => [404, StatusCode::STATUS_UNSET, null],
             'server error' => [500, StatusCode::STATUS_ERROR, '500'],
+        ];
+    }
+
+    /**
+     * @dataProvider httpExceptionProvider
+     */
+    public function test_http_exception(string $path, ?int $expectedStatusCode, string $expectedStatus, ?string $expectedErrorType)
+    {
+        $routes = [
+            ['get', 'home', 'Home::index'],
+            ['get', 'redirect', static fn () => throw new RedirectException('home')],
+            ['get', 'secure', static fn () => throw new RedirectException(Services::response(null, false)->redirect('https://localhost/', 'auto', 307))],
+            ['get', 'unavailable', static fn () => throw new SecurityException('Back soon', 503)],
+            ['get', 'zero', static fn () => throw new SecurityException('No status code')],
+        ];
+
+        try {
+            $this->withRoutes($routes)->get($path);
+        } catch (PageNotFoundException|SecurityException) {
+            // CodeIgniter's own exception handler answers this one
+        }
+
+        $this->assertCount(1, $this->storage);
+        $attributes = $this->storage[0]->getAttributes();
+        $this->assertSame($expectedStatusCode, $attributes->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
+        $this->assertSame($expectedStatus, $this->storage[0]->getStatus()->getCode());
+        $this->assertSame($expectedErrorType, $attributes->get(ErrorAttributes::ERROR_TYPE));
+        $this->assertCount(1, $this->storage[0]->getEvents());
+    }
+
+    public static function httpExceptionProvider(): array
+    {
+        return [
+            'unknown page' => ['unknown', 404, StatusCode::STATUS_UNSET, null],
+            'redirect' => ['redirect', 302, StatusCode::STATUS_UNSET, null],
+            'redirect with a response' => ['secure', 307, StatusCode::STATUS_UNSET, null],
+            'server error' => ['unavailable', 503, StatusCode::STATUS_ERROR, SecurityException::class],
+            'no status code, answered with a 500' => ['zero', null, StatusCode::STATUS_ERROR, SecurityException::class],
         ];
     }
 

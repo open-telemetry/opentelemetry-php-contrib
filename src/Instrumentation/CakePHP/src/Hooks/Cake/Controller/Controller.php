@@ -37,17 +37,16 @@ class Controller implements CakeHook
                 }
                 $scope->detach();
                 $span = \OpenTelemetry\API\Trace\Span::fromContext($scope->context());
-                if ($exception) {
-                    $span->recordException($exception);
-                    $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
-                    $span->setAttribute(ErrorAttributes::ERROR_TYPE, $exception::class);
-                }
                 $response = $app->getResponse();
-                if ($response->getStatusCode() >= 500) {
-                    $span->setStatus(StatusCode::STATUS_ERROR);
-                    $span->setAttribute(ErrorAttributes::ERROR_TYPE, (string) $response->getStatusCode());
+                if ($exception) {
+                    self::recordException($span, $exception);
+                } else {
+                    if ($response->getStatusCode() >= 500) {
+                        $span->setStatus(StatusCode::STATUS_ERROR);
+                        $span->setAttribute(ErrorAttributes::ERROR_TYPE, (string) $response->getStatusCode());
+                    }
+                    $span->setAttribute(HttpAttributes::HTTP_RESPONSE_STATUS_CODE, $response->getStatusCode());
                 }
-                $span->setAttribute(HttpAttributes::HTTP_RESPONSE_STATUS_CODE, $response->getStatusCode());
                 $span->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, $response->getProtocolVersion());
                 $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE, $response->getHeaderLine('Content-Length'));
 

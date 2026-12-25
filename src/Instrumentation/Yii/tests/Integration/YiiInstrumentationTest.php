@@ -12,6 +12,8 @@ use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
 use yii\web\Application;
 use yii\web\Controller;
+use yii\web\ForbiddenHttpException;
+use yii\web\HttpException;
 use yii\web\Response;
 
 class YiiInstrumentationTest extends AbstractTest
@@ -87,6 +89,31 @@ class YiiInstrumentationTest extends AbstractTest
         return [
             'client error' => ['/site/missing', StatusCode::STATUS_UNSET, null],
             'server error' => ['/site/broken', StatusCode::STATUS_ERROR, '500'],
+        ];
+    }
+
+    /**
+     * @dataProvider httpExceptionProvider
+     */
+    public function test_http_exception(string $path, ?int $expectedStatusCode, string $expectedStatus, ?string $expectedErrorType)
+    {
+        $this->assertInstanceOf(HttpException::class, $this->runRequest($path));
+
+        $this->assertCount(1, $this->storage);
+        $attributes = $this->storage[0]->getAttributes();
+        $this->assertSame($expectedStatusCode, $attributes->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
+        $this->assertSame($expectedStatus, $this->storage[0]->getStatus()->getCode());
+        $this->assertSame($expectedErrorType, $attributes->get(ErrorAttributes::ERROR_TYPE));
+        $this->assertCount(1, $this->storage[0]->getEvents());
+    }
+
+    public static function httpExceptionProvider(): array
+    {
+        return [
+            'unknown page' => ['/unknown/page', 404, StatusCode::STATUS_UNSET, null],
+            'forbidden' => ['/site/forbidden', 403, StatusCode::STATUS_UNSET, null],
+            'server error' => ['/site/unavailable', 503, StatusCode::STATUS_ERROR, HttpException::class],
+            'no status code, answered with a 500' => ['/site/zero', null, StatusCode::STATUS_ERROR, HttpException::class],
         ];
     }
 
@@ -232,5 +259,20 @@ class SiteController extends Controller
     public function actionBroken()
     {
         return new Response(['statusCode' => 500]);
+    }
+
+    public function actionForbidden()
+    {
+        throw new ForbiddenHttpException('Not yours');
+    }
+
+    public function actionUnavailable()
+    {
+        throw new HttpException(503, 'Back soon');
+    }
+
+    public function actionZero()
+    {
+        throw new HttpException(0, 'No status code');
     }
 }

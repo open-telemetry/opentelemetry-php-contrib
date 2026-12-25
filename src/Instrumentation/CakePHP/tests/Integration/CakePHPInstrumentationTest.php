@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Tests\Instrumentation\CakePHP\Integration;
 
+use Cake\Http\Exception\ServiceUnavailableException;
 use Cake\TestSuite\IntegrationTestTrait;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
 use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
+use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 
 /**
  * @covers \OpenTelemetry\Contrib\Instrumentation\CakePHP\CakePHPInstrumentation
@@ -86,6 +88,34 @@ class CakePHPInstrumentationTest extends TestCase
         $this->assertSame('exception', $event->getName());
         $this->assertSame('kaboom', $event->getAttributes()->get('exception.message'));
         $this->assertSame($event->getAttributes()->get('exception.type'), $serverSpan->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
+    }
+
+    /**
+     * @dataProvider httpExceptionProvider
+     */
+    public function test_http_exception(string $path, int $expectedStatusCode, string $expectedStatus, ?string $expectedErrorType): void
+    {
+        $this->get($path);
+
+        $this->assertResponseCode($expectedStatusCode);
+        $this->assertCount(2, $this->storage);
+        /** @var ImmutableSpan $span */
+        foreach ($this->storage as $span) {
+            $attributes = $span->getAttributes();
+            $this->assertSame($expectedStatusCode, $attributes->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
+            $this->assertSame($expectedStatus, $span->getStatus()->getCode());
+            $this->assertSame($expectedErrorType, $attributes->get(ErrorAttributes::ERROR_TYPE));
+            $this->assertCount(1, $span->getEvents());
+        }
+    }
+
+    public static function httpExceptionProvider(): array
+    {
+        return [
+            'not found' => ['/article/missing', 404, StatusCode::STATUS_UNSET, null],
+            'record not found' => ['/article/record', 404, StatusCode::STATUS_UNSET, null],
+            'service unavailable' => ['/article/unavailable', 503, StatusCode::STATUS_ERROR, ServiceUnavailableException::class],
+        ];
     }
 
     public function test_low_cardinality_route_attribute(): void

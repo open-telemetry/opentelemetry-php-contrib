@@ -52,9 +52,7 @@ class Server implements CakeHook
                     $span->setAttribute(HttpAttributes::HTTP_ROUTE, $route);
                 }
                 if ($exception) {
-                    $span->recordException($exception);
-                    $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
-                    $span->setAttribute(ErrorAttributes::ERROR_TYPE, $exception::class);
+                    self::recordException($span, $exception);
                 }
                 if ($response) {
                     if ($response->getStatusCode() >= 500) {
