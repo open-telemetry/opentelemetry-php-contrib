@@ -4,18 +4,24 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Contrib\Instrumentation\CakePHP\Hooks;
 
+use Cake\Core\Exception\HttpErrorCodeInterface;
+use Cake\Datasource\Exception\RecordNotFoundException;
+use Cake\Http\Exception\HttpException;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Instrumentation\CachedInstrumentation;
 use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
+use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use OpenTelemetry\SemConv\Attributes\UserAgentAttributes;
 use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
 use Psr\Http\Message\ServerRequestInterface;
+use Throwable;
 
 trait CakeHookTrait
 {
@@ -95,5 +101,28 @@ trait CakeHookTrait
     protected function isRoot(): bool
     {
         return $this->isRoot;
+    }
+
+    /**
+     * CakePHP renders the exception after the hook. An HTTP exception is sent with its code, any other one as a 500.
+     */
+    protected static function recordException(SpanInterface $span, Throwable $exception): void
+    {
+        $span->recordException($exception);
+
+        $statusCode = match (true) {
+            $exception instanceof HttpException, $exception instanceof HttpErrorCodeInterface => $exception->getCode(),
+            // Not an HTTP exception before CakePHP 5.2
+            $exception instanceof RecordNotFoundException => 404,
+            default => 0,
+        };
+        $isStatusCode = $statusCode >= 100 && $statusCode < 600;
+        if ($isStatusCode) {
+            $span->setAttribute(HttpAttributes::HTTP_RESPONSE_STATUS_CODE, $statusCode);
+        }
+        if (!$isStatusCode || $statusCode >= 500) {
+            $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+            $span->setAttribute(ErrorAttributes::ERROR_TYPE, $exception::class);
+        }
     }
 }

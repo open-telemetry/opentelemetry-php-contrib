@@ -164,6 +164,7 @@ final class RequestListener implements EventSubscriberInterface
         $span->setAttribute(TraceAttributes::HTTP_RESPONSE_STATUS_CODE, $response->getStatusCode());
         if ($response->getStatusCode() >= 500 && $response->getStatusCode() < 600) {
             $span->setStatus(StatusCode::STATUS_ERROR);
+            $span->setAttribute(TraceAttributes::ERROR_TYPE, (string) $response->getStatusCode());
         }
 
         $span->setAttributes($this->headerAttributes($response->headers, $this->responseHeaderAttributes));
@@ -186,6 +187,7 @@ final class RequestListener implements EventSubscriberInterface
 
         if ($exception = $this->fetchRequestException($event->getRequest())) {
             $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+            $span->setAttribute(TraceAttributes::ERROR_TYPE, $exception::class);
         } elseif ($event->isMainRequest()) {
             // End span on ::terminateRequest() instead
             return;

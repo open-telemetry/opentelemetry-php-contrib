@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Tests\Instrumentation\CakePHP\Integration;
 
+use Cake\Http\Exception\ServiceUnavailableException;
 use Cake\TestSuite\IntegrationTestTrait;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
+use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 
 /**
  * @covers \OpenTelemetry\Contrib\Instrumentation\CakePHP\CakePHPInstrumentation
@@ -76,6 +79,7 @@ class CakePHPInstrumentationTest extends TestCase
         $event = $span->getEvents()[0];
         $this->assertSame('exception', $event->getName());
         $this->assertSame('kaboom', $event->getAttributes()->get('exception.message'));
+        $this->assertSame($event->getAttributes()->get('exception.type'), $span->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
 
         /** @var ImmutableSpan $span */
         $serverSpan = $this->storage[1];
@@ -83,6 +87,35 @@ class CakePHPInstrumentationTest extends TestCase
         $event = $serverSpan->getEvents()[0];
         $this->assertSame('exception', $event->getName());
         $this->assertSame('kaboom', $event->getAttributes()->get('exception.message'));
+        $this->assertSame($event->getAttributes()->get('exception.type'), $serverSpan->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
+    }
+
+    /**
+     * @dataProvider httpExceptionProvider
+     */
+    public function test_http_exception(string $path, int $expectedStatusCode, string $expectedStatus, ?string $expectedErrorType): void
+    {
+        $this->get($path);
+
+        $this->assertResponseCode($expectedStatusCode);
+        $this->assertCount(2, $this->storage);
+        /** @var ImmutableSpan $span */
+        foreach ($this->storage as $span) {
+            $attributes = $span->getAttributes();
+            $this->assertSame($expectedStatusCode, $attributes->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
+            $this->assertSame($expectedStatus, $span->getStatus()->getCode());
+            $this->assertSame($expectedErrorType, $attributes->get(ErrorAttributes::ERROR_TYPE));
+            $this->assertCount(1, $span->getEvents());
+        }
+    }
+
+    public static function httpExceptionProvider(): array
+    {
+        return [
+            'not found' => ['/article/missing', 404, StatusCode::STATUS_UNSET, null],
+            'record not found' => ['/article/record', 404, StatusCode::STATUS_UNSET, null],
+            'service unavailable' => ['/article/unavailable', 503, StatusCode::STATUS_ERROR, ServiceUnavailableException::class],
+        ];
     }
 
     public function test_low_cardinality_route_attribute(): void
@@ -117,12 +150,14 @@ class CakePHPInstrumentationTest extends TestCase
         $this->assertSame(StatusCode::STATUS_UNSET, $controllerSpan->getStatus()->getCode());
         $this->assertCount(0, $controllerSpan->getEvents());
         $this->assertSame(400, $controllerSpan->getAttributes()->toArray()['http.response.status_code']);
+        $this->assertFalse($controllerSpan->getAttributes()->has(ErrorAttributes::ERROR_TYPE));
 
         /** @var ImmutableSpan $serverSpan */
         $serverSpan = $this->storage[1];
         $this->assertSame(StatusCode::STATUS_UNSET, $serverSpan->getStatus()->getCode());
         $this->assertCount(0, $serverSpan->getEvents());
         $this->assertSame(400, $serverSpan->getAttributes()->toArray()['http.response.status_code']);
+        $this->assertFalse($serverSpan->getAttributes()->has(ErrorAttributes::ERROR_TYPE));
     }
 
     public function test_response_code_5xx_sets_error_status(): void
@@ -136,10 +171,12 @@ class CakePHPInstrumentationTest extends TestCase
         $controllerSpan = $this->storage[0];
         $this->assertSame(StatusCode::STATUS_ERROR, $controllerSpan->getStatus()->getCode());
         $this->assertSame(500, $controllerSpan->getAttributes()->toArray()['http.response.status_code']);
+        $this->assertSame('500', $controllerSpan->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
 
         /** @var ImmutableSpan $serverSpan */
         $serverSpan = $this->storage[1];
         $this->assertSame(StatusCode::STATUS_ERROR, $serverSpan->getStatus()->getCode());
         $this->assertSame(500, $serverSpan->getAttributes()->toArray()['http.response.status_code']);
+        $this->assertSame('500', $serverSpan->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
     }
 }

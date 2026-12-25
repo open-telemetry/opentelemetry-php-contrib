@@ -9,10 +9,12 @@ use Mockery;
 use Nyholm\Psr7\Response;
 use Nyholm\Psr7\ServerRequest;
 use OpenTelemetry\API\Instrumentation\Configurator;
+use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -145,6 +147,26 @@ class SlimInstrumentationTest extends TestCase
         $response = $app->handle($request);
         $this->assertCount(1, $this->storage);
         $this->assertArrayHasKey('X-Foo', $response->getHeaders());
+    }
+
+    /**
+     * @dataProvider statusProvider
+     */
+    public function test_only_a_5xx_response_is_a_server_error(int $status, string $expectedStatus, ?string $expectedErrorType): void
+    {
+        $this->createMockApp(new Response($status))->handle(new ServerRequest('GET', 'http://example.com/foo'));
+
+        $span = $this->storage->offsetGet(0);
+        $this->assertSame($expectedStatus, $span->getStatus()->getCode());
+        $this->assertSame($expectedErrorType, $span->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
+    }
+
+    public static function statusProvider(): array
+    {
+        return [
+            'client error' => [404, StatusCode::STATUS_UNSET, null],
+            'server error' => [500, StatusCode::STATUS_ERROR, '500'],
+        ];
     }
 
     public function createMockStrategy(): InvocationStrategyInterface

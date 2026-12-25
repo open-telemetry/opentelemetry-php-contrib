@@ -6,7 +6,9 @@ namespace OpenTelemetry\Tests\Contrib\Instrumentation\Psr18\Integration;
 
 use Nyholm\Psr7\Request;
 use Nyholm\Psr7\Response;
+use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use OpenTelemetry\TestUtils\TestState;
@@ -63,6 +65,39 @@ class Psr18InstrumentationTest extends TestCase
         $this->assertSame($method, $span->getAttributes()->get(HttpAttributes::HTTP_REQUEST_METHOD));
         $this->assertTrue($span->getAttributes()->has(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
         $this->assertSame($statusCode, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
+    }
+
+    #[DataProvider('statusProvider')]
+    public function test_an_error_response_sets_the_error_type(int $status, string $expectedStatus, ?string $expectedErrorType): void
+    {
+        $this->client->method('sendRequest')->willReturn(new Response($status));
+        $this->client->sendRequest(new Request('GET', 'http://example.com/foo'));
+
+        $this->assertSame($expectedStatus, $this->spanStorage[0]->getStatus()->getCode());
+        $this->assertSame($expectedErrorType, $this->spanStorage[0]->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
+    }
+
+    public static function statusProvider(): array
+    {
+        return [
+            'success' => [200, StatusCode::STATUS_UNSET, null],
+            'client error' => [404, StatusCode::STATUS_ERROR, '404'],
+            'server error' => [500, StatusCode::STATUS_ERROR, '500'],
+        ];
+    }
+
+    public function test_an_exception_sets_the_error_type(): void
+    {
+        $this->client->method('sendRequest')->willThrowException(new \RuntimeException('refused'));
+
+        try {
+            $this->client->sendRequest(new Request('GET', 'http://example.com/foo'));
+            $this->fail('Expected RuntimeException to be thrown');
+        } catch (\RuntimeException) {
+            // expected
+        }
+
+        $this->assertSame(\RuntimeException::class, $this->spanStorage[0]->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
     }
 
     public static function requestProvider(): array
