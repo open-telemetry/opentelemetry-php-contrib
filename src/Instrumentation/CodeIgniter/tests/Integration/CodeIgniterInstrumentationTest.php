@@ -41,8 +41,9 @@ class CodeIgniterInstrumentationTest extends AbstractTest
 
     public function test_request_body_size_is_an_integer()
     {
-        /** @psalm-suppress InvalidArgument */
-        $this->withRoutes([['get', 'home', 'Home::index']])->withHeaders(['Content-Length' => '3'])->get('home');
+        /** @var array<string, mixed> $headers CodeIgniter 4.6 documents Header objects here, 4.7 strings */
+        $headers = ['Content-Length' => '3'];
+        $this->withRoutes([['get', 'home', 'Home::index']])->withHeaders($headers)->get('home');
 
         $this->assertCount(1, $this->storage);
         $this->assertSame(3, $this->storage[0]->getAttributes()->get(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
