@@ -13,7 +13,7 @@ use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\NodeBuilder;
 
 /**
- * @implements ComponentProvider<LaravelConfiguration>
+ * @implements ComponentProvider<InstrumentationConfiguration>
  */
 class LaravelComponentProvider implements ComponentProvider
 {
@@ -22,7 +22,7 @@ class LaravelComponentProvider implements ComponentProvider
      *     enabled: bool,
      *     trace_cli_enabled: bool,
      * } $properties
-     * @psalm-suppress LessSpecificImplementedReturnType,MoreSpecificImplementedParamType
+     * @psalm-suppress MoreSpecificImplementedParamType
      */
     #[\Override]
     public function createPlugin(array $properties, Context $context): InstrumentationConfiguration
@@ -33,9 +33,6 @@ class LaravelComponentProvider implements ComponentProvider
         );
     }
 
-    /**
-     * @psalm-suppress PossiblyNullReference,UndefinedInterfaceMethod
-     */
     #[\Override]
     public function getConfig(ComponentProviderRegistry $registry, NodeBuilder $builder): ArrayNodeDefinition
     {

@@ -27,6 +27,19 @@ The extension can be disabled via [runtime configuration](https://opentelemetry.
 OTEL_PHP_DISABLED_INSTRUMENTATIONS=laravel
 ```
 
+### URL sanitization
+
+The `url.full` and `url.query` attributes of the HTTP server span are sanitized with the URI sanitizers of
+[`open-telemetry/opentelemetry-config-http`](https://github.com/open-telemetry/opentelemetry-php-contrib/tree/main/src/Instrumentation/HttpConfig).
+By default, that redacts the user info and the values of the query parameters the URL semantic conventions list as
+sensitive. See that package for how to configure the sanitizers. If the URL cannot be sanitized, the two attributes are
+left off the span.
+
+## Supported Versions
+
+We aim to support major Laravel versions, up to at least the close of the security fixes window:
+https://laravel.com/framework/docs/releases#support-policy
+
 ## Component owners
 
 * [Chris Lightfoot-Wild](https://github.com/ChrisLightfootWild)
