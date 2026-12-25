@@ -9,6 +9,7 @@ use OpenTelemetry\API\Instrumentation\CachedInstrumentation;
 use OpenTelemetry\API\Trace\SpanInterface;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\Context\Context;
+use OpenTelemetry\SemConv\Attributes\ClientAttributes;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
@@ -81,6 +82,7 @@ trait CakeHookTrait
                 ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $request->getHeaderLine('User-Agent'))
                 ->setAttribute(ServerAttributes::SERVER_ADDRESS, $request->getUri()->getHost())
                 ->setAttribute(ServerAttributes::SERVER_PORT, $request->getUri()->getPort())
+                ->setAttribute(ClientAttributes::CLIENT_ADDRESS, $request->getServerParams()['REMOTE_ADDR'] ?? null)
                 ->startSpan();
             $request = $request->withAttribute(SpanInterface::class, $span);
         } else {

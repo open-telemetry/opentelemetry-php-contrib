@@ -8,6 +8,7 @@ use Cake\TestSuite\IntegrationTestTrait;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
+use OpenTelemetry\SemConv\Attributes\ClientAttributes;
 
 /**
  * @covers \OpenTelemetry\Contrib\Instrumentation\CakePHP\CakePHPInstrumentation
@@ -103,6 +104,15 @@ class CakePHPInstrumentationTest extends TestCase
         $span = $this->storage[1];
         $attributes = $span->getAttributes()->toArray();
         $this->assertSame('/{controller}/{action}/*', $attributes['http.route']);
+    }
+
+    public function test_client_address(): void
+    {
+        $this->configRequest(['environment' => ['REMOTE_ADDR' => '203.0.113.7']]);
+        $this->get('/article');
+
+        $this->assertCount(2, $this->storage);
+        $this->assertSame('203.0.113.7', $this->storage[1]->getAttributes()->get(ClientAttributes::CLIENT_ADDRESS));
     }
 
     public function test_response_code_4xx_does_not_set_error_status(): void

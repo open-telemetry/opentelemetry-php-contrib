@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Tests\Instrumentation\CodeIgniter\tests\Integration;
 
+use CodeIgniter\Config\Services;
 use CodeIgniter\Test\FeatureTestTrait;
+use OpenTelemetry\SemConv\Attributes\ClientAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
@@ -36,6 +38,16 @@ class CodeIgniterInstrumentationTest extends AbstractTest
         $this->assertEquals(200, $attributes->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
         $this->assertEquals('1.1', $attributes->get(NetworkAttributes::NETWORK_PROTOCOL_VERSION));
         $this->assertGreaterThan(0, $attributes->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+    }
+
+    public function test_client_address()
+    {
+        /** @psalm-suppress InternalMethod */
+        Services::superglobals()->setServer('REMOTE_ADDR', '203.0.113.7');
+        $this->withRoutes([['get', 'home', 'Home::index']])->get('home');
+
+        $this->assertCount(1, $this->storage);
+        $this->assertSame('203.0.113.7', $this->storage[0]->getAttributes()->get(ClientAttributes::CLIENT_ADDRESS));
     }
 
     public function test_exception()
