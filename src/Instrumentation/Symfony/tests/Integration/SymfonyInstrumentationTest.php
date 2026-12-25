@@ -8,6 +8,7 @@ use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Contrib\Propagation\TraceResponse\TraceResponsePropagator;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
@@ -341,6 +342,7 @@ class SymfonyInstrumentationTest extends AbstractTest
         $this->assertSame(SpanKind::KIND_INTERNAL, $span->getKind());
         $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
         $this->assertSame('sub-request failed', $span->getStatus()->getDescription());
+        $this->assertSame(\RuntimeException::class, $span->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
 
         $events = $span->getEvents();
         $this->assertCount(1, $events);
@@ -363,6 +365,7 @@ class SymfonyInstrumentationTest extends AbstractTest
         $span = $this->storage[0];
         $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
         $this->assertSame('something went wrong', $span->getStatus()->getDescription());
+        $this->assertSame(\RuntimeException::class, $span->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
     }
 
     public function test_http_kernel_handle_5xx_response_is_error(): void
@@ -376,6 +379,20 @@ class SymfonyInstrumentationTest extends AbstractTest
         $span = $this->storage[0];
         $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
         $this->assertSame(500, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
+        $this->assertSame('500', $span->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
+    }
+
+    public function test_http_kernel_handle_4xx_response_has_no_error_type(): void
+    {
+        $kernel = $this->getHttpKernel(new EventDispatcher(), fn () => new Response('Not Found', 404));
+
+        $response = $kernel->handle(new Request());
+        $kernel->terminate(new Request(), $response);
+
+        $this->assertCount(1, $this->storage);
+        $span = $this->storage[0];
+        $this->assertSame(StatusCode::STATUS_UNSET, $span->getStatus()->getCode());
+        $this->assertFalse($span->getAttributes()->has(ErrorAttributes::ERROR_TYPE));
     }
 
     public function test_unsampled_request_does_not_leave_its_context_for_the_next_request(): void

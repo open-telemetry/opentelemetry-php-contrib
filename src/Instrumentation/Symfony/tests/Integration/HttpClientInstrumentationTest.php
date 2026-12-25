@@ -7,6 +7,7 @@ namespace OpenTelemetry\Tests\Instrumentation\Symfony\tests\Integration;
 use ApiPlatform\Symfony\Bundle\Test\Client as ApiPlatformTestClient;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use OpenTelemetry\SemConv\TraceAttributes;
@@ -67,6 +68,7 @@ final class HttpClientInstrumentationTest extends AbstractTest
         $this->assertSame($method, $span->getAttributes()->get(HttpAttributes::HTTP_REQUEST_METHOD));
         $this->assertTrue($span->getAttributes()->has(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
         $this->assertSame($spanStatus, $span->getStatus()->getCode());
+        $this->assertSame($spanStatus === StatusCode::STATUS_ERROR ? (string) $statusCode : null, $span->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
         $this->assertSame($statusCode, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
     }
 
@@ -92,6 +94,7 @@ final class HttpClientInstrumentationTest extends AbstractTest
         $this->assertTrue($span->getAttributes()->has(HttpAttributes::HTTP_REQUEST_METHOD));
         $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
         $this->assertSame(InvalidArgumentException::class, $event->getAttributes()->get('exception.type'));
+        $this->assertSame(InvalidArgumentException::class, $span->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
     }
 
     public function test_decorated_client_creates_a_single_span(): void
@@ -390,6 +393,7 @@ final class HttpClientInstrumentationTest extends AbstractTest
         $span = $this->storage[0];
         $this->assertSame(404, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
         $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
+        $this->assertSame('404', $span->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
     }
 
     /**

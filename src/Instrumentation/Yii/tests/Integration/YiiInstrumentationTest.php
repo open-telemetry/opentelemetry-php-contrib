@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Tests\Instrumentation\Yii\tests\Integration;
 
+use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
 use yii\web\Application;
 use yii\web\Controller;
+use yii\web\Response;
 
 class YiiInstrumentationTest extends AbstractTest
 {
@@ -64,6 +67,27 @@ class YiiInstrumentationTest extends AbstractTest
         $this->assertEquals('GET', $attributes->get(HttpAttributes::HTTP_REQUEST_METHOD));
         $this->assertEquals('http', $attributes->get(UrlAttributes::URL_SCHEME));
         $this->assertEquals('SiteController.actionThrow', $attributes->get(HttpAttributes::HTTP_ROUTE));
+        $this->assertSame('Exception', $attributes->get(ErrorAttributes::ERROR_TYPE));
+    }
+
+    /**
+     * @dataProvider statusProvider
+     */
+    public function test_only_a_5xx_response_is_a_server_error(string $path, string $expectedStatus, ?string $expectedErrorType)
+    {
+        $this->runRequest($path);
+
+        $this->assertCount(1, $this->storage);
+        $this->assertSame($expectedStatus, $this->storage[0]->getStatus()->getCode());
+        $this->assertSame($expectedErrorType, $this->storage[0]->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
+    }
+
+    public static function statusProvider(): array
+    {
+        return [
+            'client error' => ['/site/missing', StatusCode::STATUS_UNSET, null],
+            'server error' => ['/site/broken', StatusCode::STATUS_ERROR, '500'],
+        ];
     }
 
     public function test_parent()
@@ -198,5 +222,15 @@ class SiteController extends Controller
     public function actionThrow()
     {
         throw new \Exception('Threw');
+    }
+
+    public function actionMissing()
+    {
+        return new Response(['statusCode' => 404]);
+    }
+
+    public function actionBroken()
+    {
+        return new Response(['statusCode' => 500]);
     }
 }

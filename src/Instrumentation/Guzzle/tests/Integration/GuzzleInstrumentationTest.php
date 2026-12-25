@@ -23,6 +23,7 @@ use OpenTelemetry\SDK\Trace\ImmutableSpan;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
@@ -234,6 +235,43 @@ class GuzzleInstrumentationTest extends TestCase
         } else {
             $this->assertSame(201, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
         }
+    }
+
+    /**
+     * @dataProvider statusProvider
+     */
+    public function test_an_error_response_sets_the_error_type(int $status, string $expectedStatus, ?string $expectedErrorType): void
+    {
+        $this->mock->append(new Response($status));
+        $this->client->send(new Request('GET', 'https://example.com/foo'), ['http_errors' => false]);
+
+        $span = $this->storage->offsetGet(0);
+        $this->assertSame($expectedStatus, $span->getStatus()->getCode());
+        $this->assertSame($expectedErrorType, $span->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
+    }
+
+    public static function statusProvider(): array
+    {
+        return [
+            'success' => [200, StatusCode::STATUS_UNSET, null],
+            'client error' => [404, StatusCode::STATUS_ERROR, '404'],
+            'server error' => [500, StatusCode::STATUS_ERROR, '500'],
+        ];
+    }
+
+    public function test_a_connection_failure_sets_the_error_type(): void
+    {
+        $request = new Request('GET', 'https://example.com/foo');
+        $this->mock->append(new ConnectException('refused', $request));
+
+        try {
+            $this->client->send($request);
+            $this->fail('Expected ConnectException to be thrown');
+        } catch (ConnectException) {
+            // expected
+        }
+
+        $this->assertSame(ConnectException::class, $this->storage->offsetGet(0)->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
     }
 
     public function test_request_does_not_emit_deprecations(): void

@@ -8,6 +8,7 @@ use ArrayObject;
 use CurlHandle;
 use OpenTelemetry\API\Instrumentation\Configurator;
 use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
+use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
@@ -166,6 +167,20 @@ class CurlInstrumentationTest extends TestCase
         $this->assertEquals(200, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
         $this->assertEqualsIgnoringCase('http', $span->getAttributes()->get(UrlAttributes::URL_SCHEME));
         $this->assertEquals(80, $span->getAttributes()->get(ServerAttributes::SERVER_PORT));
+    }
+
+    public function test_an_error_response_sets_the_error_type(): void
+    {
+        $ch = curl_init('http://example.com/not-found');
+        $this->assertInstanceOf(CurlHandle::class, $ch);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+        curl_exec($ch);
+
+        $this->assertCount(1, $this->storage);
+        $span = $this->storage->offsetGet(0);
+        $this->assertSame(404, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
+        $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
+        $this->assertSame('404', $span->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
     }
 
     public function capture_headers_config_options_names_data_provider(): iterable

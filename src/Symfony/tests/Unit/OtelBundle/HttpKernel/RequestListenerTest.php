@@ -127,6 +127,7 @@ final class RequestListenerTest extends TestCase
         $this->callListener($listener, $request, $response);
 
         $this->assertSame(StatusCode::STATUS_ERROR, $exporter->getSpans()[0]->getStatus()->getCode());
+        $this->assertSame('503', $exporter->getSpans()[0]->getAttributes()->get('error.type'));
     }
 
     public function testRequestHeaderAttributeIsSet(): void
@@ -174,6 +175,7 @@ final class RequestListenerTest extends TestCase
 
         $this->assertSame('exception', $exporter->getSpans()[0]->getEvents()[0]->getName());
         $this->assertSame(StatusCode::STATUS_ERROR, $exporter->getSpans()[0]->getStatus()->getCode());
+        $this->assertSame(Exception::class, $exporter->getSpans()[0]->getAttributes()->get('error.type'));
     }
 
     public function testRemoteContextIsExtracted(): void

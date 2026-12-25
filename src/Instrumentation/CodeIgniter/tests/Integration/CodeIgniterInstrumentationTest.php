@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Tests\Instrumentation\CodeIgniter\tests\Integration;
 
+use CodeIgniter\Config\Services;
 use CodeIgniter\Test\FeatureTestTrait;
+use OpenTelemetry\API\Trace\StatusCode;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
@@ -36,6 +39,26 @@ class CodeIgniterInstrumentationTest extends AbstractTest
         $this->assertEquals(200, $attributes->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
         $this->assertEquals('1.1', $attributes->get(NetworkAttributes::NETWORK_PROTOCOL_VERSION));
         $this->assertGreaterThan(0, $attributes->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+    }
+
+    /**
+     * @dataProvider statusProvider
+     */
+    public function test_only_a_5xx_response_is_a_server_error(int $status, string $expectedStatus, ?string $expectedErrorType)
+    {
+        $this->withRoutes([['get', 'status', static fn () => Services::response()->setStatusCode($status)]])->get('status');
+
+        $this->assertCount(1, $this->storage);
+        $this->assertSame($expectedStatus, $this->storage[0]->getStatus()->getCode());
+        $this->assertSame($expectedErrorType, $this->storage[0]->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
+    }
+
+    public static function statusProvider(): array
+    {
+        return [
+            'client error' => [404, StatusCode::STATUS_UNSET, null],
+            'server error' => [500, StatusCode::STATUS_ERROR, '500'],
+        ];
     }
 
     public function test_exception()
@@ -70,6 +93,7 @@ class CodeIgniterInstrumentationTest extends AbstractTest
         $status = $this->storage[0]->getStatus();
         $this->assertEquals('Error', $status->getCode());
         $this->assertEquals('Threw', $status->getDescription());
+        $this->assertSame('Exception', $attributes->get(ErrorAttributes::ERROR_TYPE));
 
         $events = $this->storage[0]->getEvents();
         $this->assertCount(1, $events);
