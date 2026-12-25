@@ -57,7 +57,7 @@ class ArticleController extends Controller
 
     public function contentLength(): ResponseInterface
     {
-        return $this->response->withHeader('Content-Length', '7')->withStringBody('test123');
+        return $this->response->withLength('7')->withStringBody('test123');
     }
 
     public function body(): ResponseInterface
