@@ -273,7 +273,7 @@ final class HttpClientInstrumentationTest extends AbstractTest
         $client = (new $transport())->withOptions(['base_uri' => 'http://localhost:8057/']);
         $this->assertCount(0, $this->storage);
 
-        $client->request('GET', '/json/1', ['query' => ['a' => 'a']])->getStatusCode();
+        $client->request('GET', '/json/1', ['query' => ['a' => 'a']])->getContent();
         $this->assertCount(1, $this->storage);
 
         $span = $this->storage[0];
@@ -292,7 +292,7 @@ final class HttpClientInstrumentationTest extends AbstractTest
         $client = (new $transport())->withOptions(['base_uri' => 'http://localhost:8057/']);
         $this->assertCount(0, $this->storage);
 
-        $client->request('GET', '/302', ['query' => ['location' => 'http://127.0.0.1:8057/json']])->getStatusCode();
+        $client->request('GET', '/302', ['query' => ['location' => 'http://127.0.0.1:8057/json']])->getContent();
         $this->assertCount(1, $this->storage);
 
         $span = $this->storage[0];
@@ -421,6 +421,7 @@ final class HttpClientInstrumentationTest extends AbstractTest
 
         $response = $client->request('GET', 'http://localhost:8057/302', ['query' => ['location' => 'http://localhost:8057/404']]);
         $this->assertSame(404, $response->getStatusCode());
+        $response->getContent(false);
         $this->assertCount(1, $this->storage);
 
         $span = $this->storage[0];
@@ -435,7 +436,7 @@ final class HttpClientInstrumentationTest extends AbstractTest
     {
         $this->assertCount(0, $this->storage);
 
-        $client->request('GET', 'http://localhost:8057/json')->getStatusCode();
+        $client->request('GET', 'http://localhost:8057/json')->getContent();
         $this->assertCount(1, $this->storage);
 
         $this->assertSame($expectedVersion, $this->storage[0]->getAttributes()->get(NetworkAttributes::NETWORK_PROTOCOL_VERSION));
@@ -464,6 +465,7 @@ final class HttpClientInstrumentationTest extends AbstractTest
 
         $response = (new $transport())->request('GET', 'http://localhost:8057/custom?status=302');
         $this->assertSame(302, $response->getStatusCode());
+        $response->getContent(false);
         $this->assertCount(1, $this->storage);
 
         $this->assertSame(302, $this->storage[0]->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
@@ -493,6 +495,7 @@ final class HttpClientInstrumentationTest extends AbstractTest
 
         $response = (new $transport(['max_redirects' => $maxRedirects]))->request('GET', $url);
         $this->assertSame($expectedStatus, $response->getStatusCode());
+        $response->getContent(false);
         $this->assertCount(1, $this->storage);
 
         $this->assertSame($expectedStatus, $this->storage[0]->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
@@ -549,7 +552,7 @@ final class HttpClientInstrumentationTest extends AbstractTest
         };
         $this->assertCount(0, $this->storage);
 
-        $client->request('GET', '/302', ['query' => ['location' => 'http://127.0.0.1:8057/json']])->getStatusCode();
+        $client->request('GET', '/302', ['query' => ['location' => 'http://127.0.0.1:8057/json']])->getContent();
         $this->assertCount(1, $this->storage);
 
         $span = $this->storage[0];
