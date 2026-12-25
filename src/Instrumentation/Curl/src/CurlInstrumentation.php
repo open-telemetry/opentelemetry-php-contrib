@@ -493,13 +493,17 @@ class CurlInstrumentation
             $span->setAttribute(ServerAttributes::SERVER_PORT, $value);
         }
         // The version of the last response, or 0 when there is none to tell, as for a protocol other than HTTP.
-        $span->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, match ($info['http_version']) {
-            CURL_HTTP_VERSION_1_0 => '1.0',
-            CURL_HTTP_VERSION_1_1 => '1.1',
-            CURL_HTTP_VERSION_2_0 => '2',
-            30 => '3', // CURL_HTTP_VERSION_3, which PHP defines from 8.4
-            default => null,
-        });
+        // PHP 8.2 and 8.3 don't return it when they use a libcurl older than 7.50.0.
+        /** @phpstan-ignore-next-line */
+        if (isset($info['http_version'])) {
+            $span->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, match ($info['http_version']) {
+                CURL_HTTP_VERSION_1_0 => '1.0',
+                CURL_HTTP_VERSION_1_1 => '1.1',
+                CURL_HTTP_VERSION_2_0 => '2',
+                30 => '3', // CURL_HTTP_VERSION_3, which PHP defines from 8.4
+                default => null,
+            });
+        }
 
         /** @phpstan-ignore-next-line */
         if (($requestHeader = $info['request_header'] ?? null) != null) {
