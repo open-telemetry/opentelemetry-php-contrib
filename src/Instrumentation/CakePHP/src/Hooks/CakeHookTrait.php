@@ -19,7 +19,7 @@ use Psr\Http\Message\ServerRequestInterface;
 
 trait CakeHookTrait
 {
-    private static CakeHook $instance;
+    private static self $instance;
 
     private bool $isRoot;
 
@@ -34,7 +34,7 @@ trait CakeHookTrait
     {
         /** @psalm-suppress RedundantPropertyInitializationCheck */
         if (!isset(self::$instance)) {
-            /** @phan-suppress-next-line PhanTypeInstantiateTraitStaticOrSelf,PhanTypeMismatchPropertyReal */
+            /** @phan-suppress-next-line PhanTypeInstantiateTraitStaticOrSelf */
             self::$instance = new self($instrumentation);
             self::$instance->instrument();
         }

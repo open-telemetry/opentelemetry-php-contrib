@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Contrib\Instrumentation\CakePHP\Hooks\Cake\Http;
 
+use Cake\Http\ServerRequest;
 use Cake\Routing\Exception\MissingRouteException;
 use Cake\Routing\Router;
 use OpenTelemetry\API\Trace\StatusCode;
@@ -42,9 +43,7 @@ class Server implements CakeHook
                 }
                 $scope->detach();
 
-                /** @var ServerRequestInterface $request */
-                $request = $params[0];
-                $route = $this->getRouteTemplate($request);
+                $route = $this->getRouteTemplate($params[0] ?? null);
                 $span = \OpenTelemetry\API\Trace\Span::fromContext($scope->context());
 
                 if ($route && $this->isRoot()) {
@@ -70,12 +69,12 @@ class Server implements CakeHook
         );
     }
 
-    /**
-     * @param $request
-     * @return string|null
-     */
-    private function getRouteTemplate($request): string|null
+    private function getRouteTemplate(?ServerRequestInterface $request): string|null
     {
+        if (!$request instanceof ServerRequest) {
+            return null;
+        }
+
         try {
             $route = Router::parseRequest($request);
 
