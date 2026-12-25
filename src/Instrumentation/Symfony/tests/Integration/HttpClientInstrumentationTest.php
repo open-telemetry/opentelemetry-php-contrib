@@ -8,6 +8,8 @@ use ApiPlatform\Symfony\Bundle\Test\Client as ApiPlatformTestClient;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
+use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
+use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use OpenTelemetry\SemConv\TraceAttributes;
 use OpenTelemetry\Tests\Instrumentation\Symfony\tests\Integration\Fixtures\ForwardingHttpClient;
@@ -61,6 +63,8 @@ final class HttpClientInstrumentationTest extends AbstractTest
 
         $this->assertTrue($span->getAttributes()->has(TraceAttributes::PEER_SERVICE));
         $this->assertSame(parse_url($uri)['host'] ?? null, $span->getAttributes()->get(TraceAttributes::PEER_SERVICE));
+        $this->assertSame('localhost', $span->getAttributes()->get(ServerAttributes::SERVER_ADDRESS));
+        $this->assertSame(8057, $span->getAttributes()->get(ServerAttributes::SERVER_PORT));
         $this->assertTrue($span->getAttributes()->has(UrlAttributes::URL_FULL));
         $this->assertSame($uri, $span->getAttributes()->get(UrlAttributes::URL_FULL));
         $this->assertTrue($span->getAttributes()->has(HttpAttributes::HTTP_REQUEST_METHOD));
@@ -157,6 +161,8 @@ final class HttpClientInstrumentationTest extends AbstractTest
         $span = $this->storage[0];
         $this->assertSame('http://localhost:8057/?a=a&b=b', $span->getAttributes()->get(UrlAttributes::URL_FULL));
         $this->assertSame('localhost', $span->getAttributes()->get(TraceAttributes::PEER_SERVICE));
+        $this->assertSame('localhost', $span->getAttributes()->get(ServerAttributes::SERVER_ADDRESS));
+        $this->assertSame(8057, $span->getAttributes()->get(ServerAttributes::SERVER_PORT));
         $this->assertSame(200, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
         $this->assertStringContainsString($span->getSpanId(), $requestHeaders['HTTP_TRACEPARENT']);
     }
@@ -273,6 +279,8 @@ final class HttpClientInstrumentationTest extends AbstractTest
         $span = $this->storage[0];
         $this->assertSame('http://localhost:8057/json/1?a=a', $span->getAttributes()->get(UrlAttributes::URL_FULL));
         $this->assertSame('localhost', $span->getAttributes()->get(TraceAttributes::PEER_SERVICE));
+        $this->assertSame('localhost', $span->getAttributes()->get(ServerAttributes::SERVER_ADDRESS));
+        $this->assertSame(8057, $span->getAttributes()->get(ServerAttributes::SERVER_PORT));
         $this->assertSame(200, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
     }
 
@@ -290,6 +298,8 @@ final class HttpClientInstrumentationTest extends AbstractTest
         $span = $this->storage[0];
         $this->assertSame('http://localhost:8057/302?location=http://127.0.0.1:8057/json', $span->getAttributes()->get(UrlAttributes::URL_FULL));
         $this->assertSame('localhost', $span->getAttributes()->get(TraceAttributes::PEER_SERVICE));
+        $this->assertSame('localhost', $span->getAttributes()->get(ServerAttributes::SERVER_ADDRESS));
+        $this->assertSame(8057, $span->getAttributes()->get(ServerAttributes::SERVER_PORT));
         $this->assertSame(200, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
     }
 
@@ -359,7 +369,33 @@ final class HttpClientInstrumentationTest extends AbstractTest
 
         $span = $this->storage[0];
         $this->assertSame('/json', $span->getAttributes()->get(UrlAttributes::URL_FULL));
+        $this->assertFalse($span->getAttributes()->has(ServerAttributes::SERVER_ADDRESS));
+        $this->assertFalse($span->getAttributes()->has(ServerAttributes::SERVER_PORT));
         $this->assertSame(200, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
+    }
+
+    /**
+     * @dataProvider serverProvider
+     */
+    public function test_server_address_and_port_come_from_the_url(string $url, string $address, int $port): void
+    {
+        $this->assertCount(0, $this->storage);
+
+        (new MockHttpClient(new MockResponse()))->request('GET', $url)->getStatusCode();
+        $this->assertCount(1, $this->storage);
+
+        $span = $this->storage[0];
+        $this->assertSame($address, $span->getAttributes()->get(ServerAttributes::SERVER_ADDRESS));
+        $this->assertSame($port, $span->getAttributes()->get(ServerAttributes::SERVER_PORT));
+    }
+
+    public function serverProvider(): array
+    {
+        return [
+            'http' => ['http://example.com/json', 'example.com', 80],
+            'https' => ['HTTPS://example.com/json', 'example.com', 443],
+            'other port' => ['https://example.com:8443/json', 'example.com', 8443],
+        ];
     }
 
     public function test_transport_resolving_a_protocol_relative_url_reports_the_absolute_url(): void
@@ -390,6 +426,33 @@ final class HttpClientInstrumentationTest extends AbstractTest
         $span = $this->storage[0];
         $this->assertSame(404, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
         $this->assertSame(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
+    }
+
+    /**
+     * @dataProvider protocolVersionProvider
+     */
+    public function test_protocol_version_of_the_response(HttpClientInterface $client, ?string $expectedVersion): void
+    {
+        $this->assertCount(0, $this->storage);
+
+        $client->request('GET', 'http://localhost:8057/json')->getStatusCode();
+        $this->assertCount(1, $this->storage);
+
+        $this->assertSame($expectedVersion, $this->storage[0]->getAttributes()->get(NetworkAttributes::NETWORK_PROTOCOL_VERSION));
+    }
+
+    public function protocolVersionProvider(): iterable
+    {
+        foreach ($this->transportProvider() as $name => [$transport]) {
+            yield "$name, HTTP/1.0" => [new $transport(['http_version' => '1.0']), '1.0'];
+            yield "$name, HTTP/1.1" => [new $transport(['http_version' => '1.1']), '1.1'];
+        }
+
+        yield 'HTTP/2 after a redirect from HTTP/1.1' => [
+            new MockHttpClient(new MockResponse('', ['response_headers' => ['HTTP/1.1 302 Found', 'location: /json', 'HTTP/2 200 ']])),
+            '2',
+        ];
+        yield 'no status line' => [new MockHttpClient(new MockResponse()), null];
     }
 
     /**
