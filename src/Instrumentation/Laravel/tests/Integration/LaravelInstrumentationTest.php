@@ -17,11 +17,13 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use OpenTelemetry\API\Common\Time\Clock;
 use OpenTelemetry\API\Common\Time\TestClock;
+use OpenTelemetry\SemConv\Attributes\ClientAttributes;
 use OpenTelemetry\SemConv\Attributes\DbAttributes;
 use OpenTelemetry\SemConv\Attributes\ExceptionAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
+use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\HttpFoundation\Exception\SuspiciousOperationException;
 
@@ -58,6 +60,21 @@ class LaravelInstrumentationTest extends TestCase
         $this->assertEquals(200, $response->status());
         $span = $this->storage[1];
         $this->assertSame('GET', $span->getName());
+    }
+
+    public function test_body_sizes_and_client_port_are_integers(): void
+    {
+        $this->router()->post('/', fn () => response('Hello')->header('Content-Length', '5'));
+        $this->call('POST', '/', server: ['CONTENT_LENGTH' => '3', 'REMOTE_PORT' => '51234']);
+        Http::fake(['*' => Http::response('Hello', 200, ['Content-Length' => '5'])])->get('https://opentelemetry.io');
+
+        $this->assertCount(2, $this->storage);
+        $server = $this->storage[0]->getAttributes();
+        $this->assertSame(3, $server->get(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
+        $this->assertSame(5, $server->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+        $this->assertSame(51234, $server->get(ClientAttributes::CLIENT_PORT));
+        $client = $this->storage[1]->getAttributes();
+        $this->assertSame(5, $client->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
     }
 
     public function test_cache_log_db(): void

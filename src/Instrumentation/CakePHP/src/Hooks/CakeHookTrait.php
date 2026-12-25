@@ -19,7 +19,7 @@ use Psr\Http\Message\ServerRequestInterface;
 
 trait CakeHookTrait
 {
-    private static CakeHook $instance;
+    private static self $instance;
 
     private bool $isRoot;
 
@@ -34,7 +34,7 @@ trait CakeHookTrait
     {
         /** @psalm-suppress RedundantPropertyInitializationCheck */
         if (!isset(self::$instance)) {
-            /** @phan-suppress-next-line PhanTypeInstantiateTraitStaticOrSelf,PhanTypeMismatchPropertyReal */
+            /** @phan-suppress-next-line PhanTypeInstantiateTraitStaticOrSelf */
             self::$instance = new self($instrumentation);
             self::$instance->instrument();
         }
@@ -71,11 +71,12 @@ trait CakeHookTrait
             $this->isRoot = true;
             //create http root span
             $parent = Globals::propagator()->extract($request->getHeaders());
+            $contentLength = $request->getHeaderLine('Content-Length');
             $span = $builder
                 ->setParent($parent)
                 ->setAttribute(UrlAttributes::URL_FULL, $request->getUri()->__toString())
                 ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $request->getMethod())
-                ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, $request->getHeaderLine('Content-Length'))
+                ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, is_numeric($contentLength) ? (int) $contentLength : null)
                 ->setAttribute(UrlAttributes::URL_SCHEME, $request->getUri()->getScheme())
                 ->setAttribute(UrlAttributes::URL_PATH, $request->getUri()->getPath())
                 ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $request->getHeaderLine('User-Agent'))

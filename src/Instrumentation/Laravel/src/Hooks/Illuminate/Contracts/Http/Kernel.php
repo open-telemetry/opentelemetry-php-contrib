@@ -85,6 +85,8 @@ class Kernel implements Hook
                     /** @psalm-suppress PossiblyNullReference */
                     // An empty host is one that was rejected before the copy was made: host() throws once only.
                     $host = $this->read(static fn () => $probe->host()) ?: null;
+                    $contentLength = $request->header('Content-Length');
+                    $clientPort = $request->server('REMOTE_PORT');
                     /** @psalm-suppress PossiblyNullReference */
                     $builder = $builder
                         ->setParent($parent)
@@ -93,14 +95,14 @@ class Kernel implements Hook
                         ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $method ?? HttpAttributes::HTTP_REQUEST_METHOD_VALUE_OTHER)
                         // The method of the request line, which the override does not change.
                         ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD_ORIGINAL, $method === null ? $probe->getRealMethod() : null)
-                        ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, $request->header('Content-Length'))
+                        ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, is_numeric($contentLength) ? (int) $contentLength : null)
                         ->setAttribute(UrlAttributes::URL_SCHEME, $this->read(static fn () => $probe->getScheme()))
                         ->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, $request->getProtocolVersion())
                         ->setAttribute(NetworkAttributes::NETWORK_PEER_ADDRESS, $request->server('REMOTE_ADDR'))
                         ->setAttribute(UrlAttributes::URL_PATH, $this->httpPath($request))
                         ->setAttribute(ServerAttributes::SERVER_ADDRESS, $host)
                         ->setAttribute(ServerAttributes::SERVER_PORT, $this->read(static fn () => $probe->getPort()))
-                        ->setAttribute(ClientAttributes::CLIENT_PORT, $request->server('REMOTE_PORT'))
+                        ->setAttribute(ClientAttributes::CLIENT_PORT, is_numeric($clientPort) ? (int) $clientPort : null)
                         ->setAttribute(ClientAttributes::CLIENT_ADDRESS, $this->read(static fn () => $probe->ip()))
                         ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $request->userAgent());
 
@@ -139,7 +141,8 @@ class Kernel implements Hook
                     }
                     $span->setAttribute(HttpAttributes::HTTP_RESPONSE_STATUS_CODE, $response->getStatusCode());
                     $span->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, $response->getProtocolVersion());
-                    $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE, $response->headers->get('Content-Length'));
+                    $contentLength = $response->headers->get('Content-Length');
+                    $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE, is_numeric($contentLength) ? (int) $contentLength : null);
 
                     $prop = Globals::responsePropagator();
                     /** @phan-suppress-next-line PhanAccessMethodInternal */

@@ -65,11 +65,12 @@ class SlimInstrumentation
                 $parent = Context::getCurrent();
                 if ($request) {
                     $parent = Globals::propagator()->extract($request->getHeaders());
+                    $contentLength = $request->getHeaderLine('Content-Length');
                     $span = $builder
                         ->setParent($parent)
                         ->setAttribute(UrlAttributes::URL_FULL, $request->getUri()->__toString())
                         ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $request->getMethod())
-                        ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, $request->getHeaderLine('Content-Length'))
+                        ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, is_numeric($contentLength) ? (int) $contentLength : null)
                         ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $request->getHeaderLine('User-Agent'))
                         ->setAttribute(ServerAttributes::SERVER_ADDRESS, $request->getUri()->getHost())
                         ->setAttribute(ServerAttributes::SERVER_PORT, $request->getUri()->getPort())
@@ -101,7 +102,8 @@ class SlimInstrumentation
                     }
                     $span->setAttribute(HttpAttributes::HTTP_RESPONSE_STATUS_CODE, $response->getStatusCode());
                     $span->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, $response->getProtocolVersion());
-                    $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE, $response->getHeaderLine('Content-Length'));
+                    $contentLength = $response->getHeaderLine('Content-Length');
+                    $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE, is_numeric($contentLength) ? (int) $contentLength : null);
 
                     if (self::$supportsResponsePropagation) {
                         $prop = Globals::responsePropagator();

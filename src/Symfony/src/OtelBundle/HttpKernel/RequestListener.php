@@ -160,7 +160,8 @@ final class RequestListener implements EventSubscriberInterface
         }
 
         $response = $event->getResponse();
-        $span->setAttribute(TraceAttributes::HTTP_RESPONSE_BODY_SIZE, $response->headers->get('Content-Length'));
+        $contentLength = $response->headers->get('Content-Length');
+        $span->setAttribute(TraceAttributes::HTTP_RESPONSE_BODY_SIZE, is_numeric($contentLength) ? (int) $contentLength : null);
         $span->setAttribute(TraceAttributes::HTTP_RESPONSE_STATUS_CODE, $response->getStatusCode());
         if ($response->getStatusCode() >= 500 && $response->getStatusCode() < 600) {
             $span->setStatus(StatusCode::STATUS_ERROR);
@@ -232,6 +233,10 @@ final class RequestListener implements EventSubscriberInterface
 
     private function requestAttributes(Request $request): iterable
     {
+        $contentLength = $request->headers->get('Content-Length');
+        $clientPort = $request->server->get('REMOTE_PORT');
+        $serverPort = $request->server->get('SERVER_PORT');
+
         return [
             TraceAttributes::HTTP_REQUEST_METHOD => $request->getMethod(),
             TraceAttributes::URL_PATH => $request->getRequestUri(),
@@ -241,14 +246,14 @@ final class RequestListener implements EventSubscriberInterface
                 ? strtr($protocolVersion, ['HTTP/' => ''])
                 : null,
             self::TRACE_ATTRIBUTE_HTTP_USER_AGENT => $request->headers->get('User-Agent'),
-            TraceAttributes::HTTP_REQUEST_BODY_SIZE => $request->headers->get('Content-Length'),
+            TraceAttributes::HTTP_REQUEST_BODY_SIZE => is_numeric($contentLength) ? (int) $contentLength : null,
             TraceAttributes::NETWORK_PEER_ADDRESS => $request->getClientIp(),
 
             self::TRACE_ATTRIBUTE_NET_PEER_IP => $request->server->get('REMOTE_ADDR'),
-            TraceAttributes::CLIENT_PORT => $request->server->get('REMOTE_PORT'),
+            TraceAttributes::CLIENT_PORT => is_numeric($clientPort) ? (int) $clientPort : null,
             TraceAttributes::CLIENT_ADDRESS => $request->server->get('REMOTE_HOST'),
             self::TRACE_ATTRIBUTE_NET_HOST_IP => $request->server->get('SERVER_ADDR'),
-            TraceAttributes::SERVER_PORT => $request->server->get('SERVER_PORT'),
+            TraceAttributes::SERVER_PORT => is_numeric($serverPort) ? (int) $serverPort : null,
             TraceAttributes::SERVER_ADDRESS => $request->server->get('SERVER_NAME'),
         ];
     }

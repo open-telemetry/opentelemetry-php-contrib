@@ -33,6 +33,21 @@ class YiiInstrumentationTest extends AbstractTest
         $this->assertGreaterThan(0, $attributes->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
     }
 
+    public function test_body_sizes_are_integers()
+    {
+        try {
+            $_SERVER['HTTP_CONTENT_LENGTH'] = '3';
+            $this->runRequest('/site/index');
+        } finally {
+            unset($_SERVER['HTTP_CONTENT_LENGTH']);
+        }
+
+        $this->assertCount(1, $this->storage);
+        $attributes = $this->storage[0]->getAttributes();
+        $this->assertSame(3, $attributes->get(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
+        $this->assertIsInt($attributes->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+    }
+
     public function test_non_inline_action()
     {
         $exception = $this->runRequest('/site/error');

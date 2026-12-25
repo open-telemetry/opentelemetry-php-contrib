@@ -46,7 +46,8 @@ class Controller implements CakeHook
                 }
                 $span->setAttribute(HttpAttributes::HTTP_RESPONSE_STATUS_CODE, $response->getStatusCode());
                 $span->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, $response->getProtocolVersion());
-                $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE, $response->getHeaderLine('Content-Length'));
+                $contentLength = $response->getHeaderLine('Content-Length');
+                $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE, is_numeric($contentLength) ? (int) $contentLength : null);
 
                 $span->end();
             },
