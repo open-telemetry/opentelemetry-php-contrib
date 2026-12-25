@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Contrib\Instrumentation\CakePHP\Hooks;
 
+use Cake\Http\ServerRequest;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Instrumentation\CachedInstrumentation;
 use OpenTelemetry\API\Trace\SpanInterface;
@@ -82,7 +83,7 @@ trait CakeHookTrait
                 ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $request->getHeaderLine('User-Agent'))
                 ->setAttribute(ServerAttributes::SERVER_ADDRESS, $request->getUri()->getHost())
                 ->setAttribute(ServerAttributes::SERVER_PORT, $request->getUri()->getPort())
-                ->setAttribute(ClientAttributes::CLIENT_ADDRESS, $request->getServerParams()['REMOTE_ADDR'] ?? null)
+                ->setAttribute(ClientAttributes::CLIENT_ADDRESS, self::clientAddress($request))
                 ->startSpan();
             $request = $request->withAttribute(SpanInterface::class, $span);
         } else {
@@ -92,6 +93,15 @@ trait CakeHookTrait
         Context::storage()->attach($span->storeInContext($parent));
 
         return $request;
+    }
+
+    private static function clientAddress(ServerRequestInterface $request): ?string
+    {
+        $address = $request instanceof ServerRequest
+            ? $request->clientIp()
+            : $request->getServerParams()['REMOTE_ADDR'] ?? null;
+
+        return $address ?: null;
     }
 
     protected function isRoot(): bool

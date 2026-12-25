@@ -1,3 +1,3 @@
 ### Added
 
-- The server span sets `client.address` to the address the request came from.
+- The server span sets `client.address`, from `clientIp()`, which uses the proxies trusted on the request.
