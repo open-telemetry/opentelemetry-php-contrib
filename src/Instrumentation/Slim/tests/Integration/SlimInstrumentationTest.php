@@ -13,6 +13,7 @@ use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
+use OpenTelemetry\SemConv\Attributes\ClientAttributes;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -145,6 +146,14 @@ class SlimInstrumentationTest extends TestCase
         $response = $app->handle($request);
         $this->assertCount(1, $this->storage);
         $this->assertArrayHasKey('X-Foo', $response->getHeaders());
+    }
+
+    public function test_client_address(): void
+    {
+        $request = new ServerRequest('GET', 'http://example.com/foo', serverParams: ['REMOTE_ADDR' => '203.0.113.7']);
+        $this->createMockApp(new Response())->handle($request);
+
+        $this->assertSame('203.0.113.7', $this->storage->offsetGet(0)->getAttributes()->get(ClientAttributes::CLIENT_ADDRESS));
     }
 
     public function createMockStrategy(): InvocationStrategyInterface

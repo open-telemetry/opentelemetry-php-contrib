@@ -13,6 +13,7 @@ use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
 use OpenTelemetry\Context\ContextKeyInterface;
 use function OpenTelemetry\Instrumentation\hook;
+use OpenTelemetry\SemConv\Attributes\ClientAttributes;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
@@ -97,6 +98,7 @@ final class SymfonyInstrumentation
                         ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $request->headers->get('User-Agent'))
                         ->setAttribute(ServerAttributes::SERVER_ADDRESS, $host)
                         ->setAttribute(ServerAttributes::SERVER_PORT, self::read(static fn () => $probe->getPort()))
+                        ->setAttribute(ClientAttributes::CLIENT_ADDRESS, self::read(static fn () => $probe->getClientIp()))
                         ->startSpan();
                     $request->attributes->set(SpanInterface::class, $span);
                 } else {
