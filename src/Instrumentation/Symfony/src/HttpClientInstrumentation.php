@@ -17,6 +17,8 @@ use OpenTelemetry\Context\Propagation\ArrayAccessGetterSetter;
 use function OpenTelemetry\Instrumentation\hook;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
+use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
+use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use OpenTelemetry\SemConv\TraceAttributes;
 use OpenTelemetry\SemConv\Version;
@@ -176,6 +178,7 @@ final class HttpClientInstrumentation
                     $statusCode = $info['http_code'] ?? null;
                     if (0 !== $statusCode && null !== $statusCode && $span->isRecording() && !self::isFollowingRedirect($info)) {
                         $span->setAttribute(HttpAttributes::HTTP_RESPONSE_STATUS_CODE, $statusCode);
+                        $span->setAttribute(NetworkAttributes::NETWORK_PROTOCOL_VERSION, self::protocolVersion($info));
 
                         if ($statusCode >= 400 && $statusCode < 600) {
                             $span->setStatus(StatusCode::STATUS_ERROR);
@@ -234,14 +237,21 @@ final class HttpClientInstrumentation
     }
 
     /**
-     * @return array<non-empty-string, ?string>
+     * @return array<non-empty-string, int|string|null>
      */
     private static function urlAttributes(string $url): array
     {
         $url = self::redactCredentials($url);
+        $parts = parse_url($url) ?: [];
 
         return [
-            TraceAttributes::PEER_SERVICE => parse_url($url)['host'] ?? null,
+            TraceAttributes::PEER_SERVICE => $parts['host'] ?? null,
+            ServerAttributes::SERVER_ADDRESS => $parts['host'] ?? null,
+            ServerAttributes::SERVER_PORT => $parts['port'] ?? match (strtolower($parts['scheme'] ?? '')) {
+                'http' => 80,
+                'https' => 443,
+                default => null,
+            },
             UrlAttributes::URL_FULL => $url,
         ];
     }
@@ -274,6 +284,16 @@ final class HttpClientInstrumentation
         }
 
         return false;
+    }
+
+    /**
+     * The headers of every response are listed, each after its status line, so the last one is the response's own.
+     */
+    private static function protocolVersion(array $info): ?string
+    {
+        preg_match_all('#^HTTP/(\d(?:\.\d)?) #m', implode("\n", $info['response_headers'] ?? []), $matches);
+
+        return end($matches[1]) ?: null;
     }
 
     private static function isAbsoluteUrl(string $url): bool
