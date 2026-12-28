@@ -38,7 +38,7 @@ final class RequestPropagationGetter implements PropagationGetterInterface
             return (string) array_values($result)[0];
         }
 
-        return $result;
+        return $result === false ? null : $result;
         
     }
 }

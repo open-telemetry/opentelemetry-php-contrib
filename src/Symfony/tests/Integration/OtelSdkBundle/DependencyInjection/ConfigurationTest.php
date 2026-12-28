@@ -76,44 +76,44 @@ class ConfigurationTest extends TestCase
         );
     }
 
-    public function configProvider(): array
+    public static function configProvider(): array
     {
         $data = [];
 
         foreach (self::CONFIG_VARIANTS as $variant) {
-            $data[$variant] = $this->loadTestData($variant);
+            $data[$variant] = self::loadTestData($variant);
         }
 
         return $data;
     }
 
-    public function exceptionProvider(): array
+    public static function exceptionProvider(): array
     {
         $data = [];
 
         foreach (self::EXCEPTIONS as $variant) {
-            $data[$variant] = $this->loadExceptionData($variant);
+            $data[$variant] = self::loadExceptionData($variant);
         }
 
         return $data;
     }
 
-    private function loadTestData(string $variant): array
+    private static function loadTestData(string $variant): array
     {
         return [
-            $this->load(__DIR__ . '/config/' . $variant . '/config.yaml'),
-            $this->load(__DIR__ . '/config/' . $variant . '/expected.yaml'),
+            self::load(__DIR__ . '/config/' . $variant . '/config.yaml'),
+            self::load(__DIR__ . '/config/' . $variant . '/expected.yaml'),
         ];
     }
 
-    private function loadExceptionData(string $variant): array
+    private static function loadExceptionData(string $variant): array
     {
         return [
-            $this->load(__DIR__ . '/config/_exceptions/' . $variant . '.yaml'),
+            self::load(__DIR__ . '/config/_exceptions/' . $variant . '.yaml'),
         ];
     }
 
-    private function load(string $file): array
+    private static function load(string $file): array
     {
         return self::getParser()->parseFile($file);
     }

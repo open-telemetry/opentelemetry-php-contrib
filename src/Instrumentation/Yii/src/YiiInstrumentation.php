@@ -17,6 +17,7 @@ use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
+use yii\base\Controller as BaseController;
 use yii\base\InlineAction;
 use yii\web\Application;
 use yii\web\Controller;
@@ -129,7 +130,7 @@ class YiiInstrumentation
             Controller::class,
             'beforeAction',
             pre: static function (
-                Controller $controller,
+                BaseController $controller,
                 array $params,
                 string $class,
                 string $function,
