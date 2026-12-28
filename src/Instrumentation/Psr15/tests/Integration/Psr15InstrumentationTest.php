@@ -17,6 +17,7 @@ use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
+use OpenTelemetry\SemConv\Attributes\ClientAttributes;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\TestCase;
@@ -110,6 +111,14 @@ class Psr15InstrumentationTest extends TestCase
         $span = $this->storage->offsetGet(0);
         $this->assertSame('foo', $span->getStatus()->getDescription());
         $this->assertSame('exception', $span->getEvents()[0]->getName());
+    }
+
+    public function test_client_address(): void
+    {
+        $request = new ServerRequest('GET', 'http://example.com/foo', serverParams: ['REMOTE_ADDR' => '203.0.113.7']);
+        $this->createHandler()->handle($request);
+
+        $this->assertSame('203.0.113.7', $this->storage->offsetGet(0)->getAttributes()->get(ClientAttributes::CLIENT_ADDRESS));
     }
 
     public function test_middleware_process(): void

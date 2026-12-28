@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Tests\Instrumentation\Yii\tests\Integration;
 
+use OpenTelemetry\SemConv\Attributes\ClientAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
+use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
 use yii\web\Application;
@@ -31,6 +33,24 @@ class YiiInstrumentationTest extends AbstractTest
         $this->assertEquals(200, $attributes->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
         $this->assertEquals('1.1', $attributes->get(NetworkAttributes::NETWORK_PROTOCOL_VERSION));
         $this->assertGreaterThan(0, $attributes->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+    }
+
+    public function test_path_and_addresses()
+    {
+        try {
+            $_SERVER['REMOTE_ADDR'] = '203.0.113.7';
+            $_SERVER['SERVER_PORT'] = '8080';
+            $this->runRequest('/site/index?page=2');
+        } finally {
+            unset($_SERVER['REMOTE_ADDR'], $_SERVER['SERVER_PORT']);
+        }
+
+        $this->assertCount(1, $this->storage);
+        $attributes = $this->storage[0]->getAttributes();
+        $this->assertSame('/site/index', $attributes->get(UrlAttributes::URL_PATH));
+        $this->assertSame('example.com', $attributes->get(ServerAttributes::SERVER_ADDRESS));
+        $this->assertSame(8080, $attributes->get(ServerAttributes::SERVER_PORT));
+        $this->assertSame('203.0.113.7', $attributes->get(ClientAttributes::CLIENT_ADDRESS));
     }
 
     public function test_non_inline_action()

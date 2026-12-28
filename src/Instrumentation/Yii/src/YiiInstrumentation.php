@@ -11,11 +11,14 @@ use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
 use function OpenTelemetry\Instrumentation\hook;
+use OpenTelemetry\SemConv\Attributes\ClientAttributes;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
+use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
+use yii\base\Controller as BaseController;
 use yii\base\InlineAction;
 use yii\web\Application;
 use yii\web\Controller;
@@ -58,9 +61,13 @@ class YiiInstrumentation
                     ->setAttribute(CodeAttributes::CODE_FILE_PATH, $filename)
                     ->setAttribute(CodeAttributes::CODE_LINE_NUMBER, $lineno)
                     ->setAttribute(UrlAttributes::URL_FULL, $request->getAbsoluteUrl())
+                    ->setAttribute(UrlAttributes::URL_PATH, explode('?', $request->getUrl(), 2)[0])
                     ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $request->getMethod())
                     ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, $request->getHeaders()->get('Content-Length', null, true))
-                    ->setAttribute(UrlAttributes::URL_SCHEME, $request->getIsSecureConnection() ? 'https' : 'http');
+                    ->setAttribute(UrlAttributes::URL_SCHEME, $request->getIsSecureConnection() ? 'https' : 'http')
+                    ->setAttribute(ServerAttributes::SERVER_ADDRESS, $request->getHostName())
+                    ->setAttribute(ServerAttributes::SERVER_PORT, $request->getServerPort())
+                    ->setAttribute(ClientAttributes::CLIENT_ADDRESS, $request->getUserIP());
 
                 $span = $spanBuilder->startSpan();
 
@@ -116,7 +123,7 @@ class YiiInstrumentation
             Controller::class,
             'beforeAction',
             pre: static function (
-                Controller $controller,
+                BaseController $controller,
                 array $params,
                 string $class,
                 string $function,

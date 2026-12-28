@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Tests\Instrumentation\CakePHP\Integration;
 
+use Cake\Core\HttpApplicationInterface;
+use Cake\Http\Server;
+use Cake\Http\ServerRequest;
 use Cake\TestSuite\IntegrationTestTrait;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\SDK\Trace\ImmutableSpan;
+use OpenTelemetry\SemConv\Attributes\ClientAttributes;
 
 /**
  * @covers \OpenTelemetry\Contrib\Instrumentation\CakePHP\CakePHPInstrumentation
@@ -103,6 +107,31 @@ class CakePHPInstrumentationTest extends TestCase
         $span = $this->storage[1];
         $attributes = $span->getAttributes()->toArray();
         $this->assertSame('/{controller}/{action}/*', $attributes['http.route']);
+    }
+
+    public function test_client_address(): void
+    {
+        $this->configRequest(['environment' => ['REMOTE_ADDR' => '203.0.113.7']]);
+        $this->get('/article');
+
+        $this->assertCount(2, $this->storage);
+        $this->assertSame('203.0.113.7', $this->storage[1]->getAttributes()->get(ClientAttributes::CLIENT_ADDRESS));
+    }
+
+    public function test_client_address_behind_a_trusted_proxy(): void
+    {
+        $request = new ServerRequest([
+            'url' => '/article',
+            'environment' => ['REMOTE_ADDR' => '10.0.0.2', 'HTTP_X_FORWARDED_FOR' => '203.0.113.7'],
+        ]);
+        $request->trustProxy = true;
+
+        $app = $this->createApp();
+        $this->assertInstanceOf(HttpApplicationInterface::class, $app);
+        (new Server($app))->run($request);
+
+        $this->assertCount(2, $this->storage);
+        $this->assertSame('203.0.113.7', $this->storage[1]->getAttributes()->get(ClientAttributes::CLIENT_ADDRESS));
     }
 
     public function test_response_code_4xx_does_not_set_error_status(): void

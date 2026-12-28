@@ -8,6 +8,7 @@ use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanKind;
 use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Contrib\Propagation\TraceResponse\TraceResponsePropagator;
+use OpenTelemetry\SemConv\Attributes\ClientAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
@@ -189,6 +190,17 @@ class SymfonyInstrumentationTest extends AbstractTest
         $this->assertEquals('1.0', $attributes->get(NetworkAttributes::NETWORK_PROTOCOL_VERSION));
         $this->assertEquals(5, $attributes->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
 
+    }
+
+    public function test_client_address(): void
+    {
+        $kernel = $this->getHttpKernel(new EventDispatcher());
+        $request = new Request(server: ['REMOTE_ADDR' => '203.0.113.7']);
+
+        $kernel->terminate($request, $kernel->handle($request));
+
+        $this->assertCount(1, $this->storage);
+        $this->assertSame('203.0.113.7', $this->storage[0]->getAttributes()->get(ClientAttributes::CLIENT_ADDRESS));
     }
 
     public function test_http_kernel_handle_stream_response(): void
