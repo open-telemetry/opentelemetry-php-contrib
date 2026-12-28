@@ -191,6 +191,20 @@ class SymfonyInstrumentationTest extends AbstractTest
 
     }
 
+    public function test_body_sizes_are_integers(): void
+    {
+        $kernel = $this->getHttpKernel(new EventDispatcher(), fn () => new Response('Hello', 200, ['Content-Length' => '5']));
+        $request = new Request();
+        $request->headers->set('Content-Length', '3');
+
+        $kernel->terminate($request, $kernel->handle($request));
+
+        $this->assertCount(1, $this->storage);
+        $attributes = $this->storage[0]->getAttributes();
+        $this->assertSame(3, $attributes->get(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
+        $this->assertSame(5, $attributes->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+    }
+
     public function test_http_kernel_handle_stream_response(): void
     {
         $kernel = $this->getHttpKernel(new EventDispatcher(), fn () => new StreamedResponse(function () {

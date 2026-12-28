@@ -109,9 +109,10 @@ class ClientRequestWatcher extends Watcher
             return;
         }
 
+        $contentLength = $request->response->header('Content-Length');
         $span->setAttributes([
             HttpAttributes::HTTP_RESPONSE_STATUS_CODE => $request->response->status(),
-            HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE => $request->response->header('Content-Length'),
+            HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE => is_numeric($contentLength) ? (int) $contentLength : null,
         ]);
 
         $this->maybeRecordError($span, $request->response);

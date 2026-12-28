@@ -93,7 +93,7 @@ final class RequestListenerTest extends TestCase
         $this->assertSame("HTTP $method", $exporter->getSpans()[0]->getName());
     }
 
-    public function httpMethodProvider(): iterable
+    public static function httpMethodProvider(): iterable
     {
         yield ['GET'];
         yield ['POST'];
@@ -158,6 +158,24 @@ final class RequestListenerTest extends TestCase
         $this->callListener($listener, $request, $response);
 
         $this->assertSame(['value'], $exporter->getSpans()[0]->getAttributes()->get('http.response.header.x_test'));
+    }
+
+    public function testBodySizesAndPortsAreIntegers(): void
+    {
+        $exporter = new InMemoryExporter();
+        $tracerProvider = new TracerProvider([new SimpleSpanProcessor($exporter)]);
+
+        $listener = new RequestListener($tracerProvider, new NoopTextMapPropagator());
+        $request = new Request([], [], [], [], [], ['HTTP_CONTENT_LENGTH' => '3', 'REMOTE_PORT' => '51234', 'SERVER_PORT' => '8080']);
+        $response = new Response('Hello', 200, ['Content-Length' => '5']);
+
+        $this->callListener($listener, $request, $response);
+
+        $attributes = $exporter->getSpans()[0]->getAttributes();
+        $this->assertSame(3, $attributes->get('http.request.body.size'));
+        $this->assertSame(5, $attributes->get('http.response.body.size'));
+        $this->assertSame(51234, $attributes->get('client.port'));
+        $this->assertSame(8080, $attributes->get('server.port'));
     }
 
     public function testExceptionIsRecorded(): void

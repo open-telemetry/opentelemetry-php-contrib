@@ -83,6 +83,7 @@ final class SymfonyInstrumentation
                     /** @psalm-suppress PossiblyNullReference */
                     // An empty host is one that was rejected before the copy was made: getHost() throws once only.
                     $host = self::read(static fn () => $probe->getHost()) ?: null;
+                    $contentLength = $request->headers->get('Content-Length');
                     /** @psalm-suppress PossiblyNullReference */
                     $span = $builder
                         ->setParent($parent)
@@ -91,7 +92,7 @@ final class SymfonyInstrumentation
                         ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $method ?? HttpAttributes::HTTP_REQUEST_METHOD_VALUE_OTHER)
                         // The method of the request line, which the override does not change.
                         ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD_ORIGINAL, $method === null ? $probe->getRealMethod() : null)
-                        ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, $request->headers->get('Content-Length'))
+                        ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, is_numeric($contentLength) ? (int) $contentLength : null)
                         ->setAttribute(UrlAttributes::URL_SCHEME, self::read(static fn () => $probe->getScheme()))
                         ->setAttribute(UrlAttributes::URL_PATH, self::read(static fn () => $probe->getPathInfo()))
                         ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $request->headers->get('User-Agent'))
@@ -203,7 +204,7 @@ final class SymfonyInstrumentation
                     $contentLength = \strlen($response->getContent());
                 }
 
-                $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE, $contentLength);
+                $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE, is_numeric($contentLength) ? (int) $contentLength : null);
 
                 $prop = Globals::responsePropagator();
                 $prop->inject($response, ResponsePropagationSetter::instance(), $scope->context());

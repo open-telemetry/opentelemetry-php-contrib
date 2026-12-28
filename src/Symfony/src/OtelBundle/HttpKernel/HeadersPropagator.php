@@ -21,7 +21,7 @@ final class HeadersPropagator implements PropagationGetterInterface
      */
     public function keys($carrier): array
     {
-        return $carrier->headers->keys();
+        return array_values($carrier->headers->keys());
     }
 
     /**

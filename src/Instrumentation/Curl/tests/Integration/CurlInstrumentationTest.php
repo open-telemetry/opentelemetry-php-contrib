@@ -17,6 +17,7 @@ use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
+use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
 use PHPUnit\Framework\TestCase;
 
 class CurlInstrumentationTest extends TestCase
@@ -166,6 +167,19 @@ class CurlInstrumentationTest extends TestCase
         $this->assertEquals(200, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
         $this->assertEqualsIgnoringCase('http', $span->getAttributes()->get(UrlAttributes::URL_SCHEME));
         $this->assertEquals(80, $span->getAttributes()->get(ServerAttributes::SERVER_PORT));
+    }
+
+    public function test_request_body_size_is_an_integer(): void
+    {
+        $ch = curl_init('http://example.com/');
+        $this->assertInstanceOf(CurlHandle::class, $ch);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, 'abc');
+        curl_exec($ch);
+
+        $this->assertCount(1, $this->storage);
+        $span = $this->storage->offsetGet(0);
+        $this->assertSame(3, $span->getAttributes()->get(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
     }
 
     public function capture_headers_config_options_names_data_provider(): iterable

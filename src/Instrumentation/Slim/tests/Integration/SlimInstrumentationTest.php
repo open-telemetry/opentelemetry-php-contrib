@@ -13,6 +13,7 @@ use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
+use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -145,6 +146,25 @@ class SlimInstrumentationTest extends TestCase
         $response = $app->handle($request);
         $this->assertCount(1, $this->storage);
         $this->assertArrayHasKey('X-Foo', $response->getHeaders());
+    }
+
+    public function test_body_sizes_are_integers(): void
+    {
+        $app = $this->createMockApp(new Response(200, ['Content-Length' => '5']));
+        $app->handle(new ServerRequest('POST', 'http://example.com/foo', ['Content-Length' => '3']));
+
+        $attributes = $this->storage->offsetGet(0)->getAttributes();
+        $this->assertSame(3, $attributes->get(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
+        $this->assertSame(5, $attributes->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+    }
+
+    public function test_body_sizes_are_left_out_without_content_length(): void
+    {
+        $this->createMockApp(new Response())->handle(new ServerRequest('GET', 'http://example.com/foo'));
+
+        $attributes = $this->storage->offsetGet(0)->getAttributes();
+        $this->assertFalse($attributes->has(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
+        $this->assertFalse($attributes->has(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
     }
 
     public function createMockStrategy(): InvocationStrategyInterface

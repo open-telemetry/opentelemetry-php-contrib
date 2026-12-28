@@ -480,7 +480,7 @@ class CurlInstrumentation
             $span->setAttribute(HttpAttributes::HTTP_RESPONSE_HEADER . '.content_length', $value);
         }
         if (($value = $info['upload_content_length']) > -1) {
-            $span->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, $value);
+            $span->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, (int) $value);
         }
         if (!empty($value = $info['scheme'])) {
             $span->setAttribute(UrlAttributes::URL_SCHEME, $value);

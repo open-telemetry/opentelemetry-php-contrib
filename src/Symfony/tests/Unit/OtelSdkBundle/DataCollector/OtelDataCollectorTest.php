@@ -20,6 +20,7 @@ use OpenTelemetry\SDK\Trace\TracerProvider;
 use OpenTelemetry\SDK\Trace\TracerSharedState;
 use PHPUnit\Framework\TestCase;
 use Prophecy\PhpUnit\ProphecyTrait;
+use Prophecy\Prophet;
 use Symfony\Component\VarDumper\Cloner\Data;
 
 class OtelDataCollectorTest extends TestCase
@@ -117,9 +118,9 @@ class OtelDataCollectorTest extends TestCase
     /**
      * @psalm-suppress ArgumentTypeCoercion
      */
-    public function exporterDataProvider(): iterable
+    public static function exporterDataProvider(): iterable
     {
-        $transportProphecy = $this->prophesize(TransportInterface::class);
+        $transportProphecy = (new Prophet())->prophesize(TransportInterface::class);
         $transportProphecy->contentType()->willReturn('application/json');
         $transport = $transportProphecy->reveal();
 

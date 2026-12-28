@@ -78,13 +78,14 @@ class CodeIgniterInstrumentation
 
                 if ($request) {
                     $parent = Globals::propagator()->extract($request, RequestPropagationGetter::instance());
+                    $contentLength = $request->getHeaderLine('Content-Length');
 
                     $spanBuilder = $spanBuilder->setParent($parent)
                         ->setAttribute(UrlAttributes::URL_FULL, (string) $request->getUri())
                         ->setAttribute(UrlAttributes::URL_PATH, $request->getUri()->getPath())
                         /** @phan-suppress-next-line PhanDeprecatedFunction */
                         ->setAttribute(HttpAttributes::HTTP_REQUEST_METHOD, $request->getMethod())
-                        ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, $request->getHeaderLine('Content-Length'))
+                        ->setAttribute(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE, is_numeric($contentLength) ? (int) $contentLength : null)
                         ->setAttribute(UserAgentAttributes::USER_AGENT_ORIGINAL, $request->getHeaderLine('User-Agent'))
                         ->setAttribute(ServerAttributes::SERVER_ADDRESS, $request->getUri()->getHost())
                         ->setAttribute(ServerAttributes::SERVER_PORT, $request->getUri()->getPort())

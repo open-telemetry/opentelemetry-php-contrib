@@ -88,6 +88,26 @@ class GuzzleInstrumentationTest extends TestCase
         $this->assertSame(200, $span->getAttributes()->get(HttpAttributes::HTTP_RESPONSE_STATUS_CODE));
     }
 
+    public function test_body_sizes_are_integers(): void
+    {
+        $this->mock->append(new Response(200, ['Content-Length' => '5']));
+        $this->client->send(new Request('POST', 'https://example.com/foo', ['Content-Length' => '4'], 'body'));
+
+        $attributes = $this->storage->offsetGet(0)->getAttributes();
+        $this->assertSame(4, $attributes->get(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
+        $this->assertSame(5, $attributes->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+    }
+
+    public function test_body_sizes_are_left_out_without_content_length(): void
+    {
+        $this->mock->append(new Response());
+        $this->client->send(new Request('GET', 'https://example.com/foo'));
+
+        $attributes = $this->storage->offsetGet(0)->getAttributes();
+        $this->assertFalse($attributes->has(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
+        $this->assertFalse($attributes->has(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+    }
+
     /**
      * @dataProvider methodProvider
      */

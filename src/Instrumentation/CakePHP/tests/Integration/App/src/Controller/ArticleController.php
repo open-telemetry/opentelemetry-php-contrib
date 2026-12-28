@@ -55,6 +55,11 @@ class ArticleController extends Controller
         return $this->response;
     }
 
+    public function contentLength(): ResponseInterface
+    {
+        return $this->response->withLength('7')->withStringBody('test123');
+    }
+
     public function body(): ResponseInterface
     {
         return $this->response->withStringBody('test123');

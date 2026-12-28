@@ -16,6 +16,7 @@ use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
+use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -77,6 +78,30 @@ class HttpAsyncClientInstrumentationTest extends TestCase
         $this->assertCount(1, $this->storage);
         $p1->wait();
         $this->assertCount(2, $this->storage);
+    }
+
+    public function test_body_sizes_are_integers(): void
+    {
+        $promise = $this->promise(new Response(200, ['Content-Length' => '5']));
+        $this->client->method('sendAsyncRequest')->willReturn($promise);
+        $this->client->sendAsyncRequest(new Request('POST', 'http://example.com', ['Content-Length' => '4'], 'body'));
+        $promise->wait();
+
+        $attributes = $this->storage->offsetGet(0)->getAttributes();
+        $this->assertSame(4, $attributes->get(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
+        $this->assertSame(5, $attributes->get(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
+    }
+
+    public function test_body_sizes_are_left_out_without_content_length(): void
+    {
+        $promise = $this->promise(new Response(200));
+        $this->client->method('sendAsyncRequest')->willReturn($promise);
+        $this->client->sendAsyncRequest(new Request('GET', 'http://example.com'));
+        $promise->wait();
+
+        $attributes = $this->storage->offsetGet(0)->getAttributes();
+        $this->assertFalse($attributes->has(HttpIncubatingAttributes::HTTP_REQUEST_BODY_SIZE));
+        $this->assertFalse($attributes->has(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE));
     }
 
     /**
