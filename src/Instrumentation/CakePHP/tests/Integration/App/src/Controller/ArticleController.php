@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace OpenTelemetry\Tests\Instrumentation\CakePHP\Integration\App\src\Controller;
 
 use Cake\Controller\Controller;
+use Cake\Datasource\Exception\RecordNotFoundException;
+use Cake\Http\Exception\NotFoundException;
+use Cake\Http\Exception\ServiceUnavailableException;
 use Cake\View\JsonView;
 use Psr\Http\Message\ResponseInterface;
 
@@ -33,6 +36,21 @@ class ArticleController extends Controller
     public function exception(): void
     {
         throw new \RuntimeException('kaboom');
+    }
+
+    public function missing(): void
+    {
+        throw new NotFoundException('No such article');
+    }
+
+    public function record(): void
+    {
+        throw new RecordNotFoundException('No such row');
+    }
+
+    public function unavailable(): void
+    {
+        throw new ServiceUnavailableException('Back soon');
     }
 
     public function view(): ResponseInterface

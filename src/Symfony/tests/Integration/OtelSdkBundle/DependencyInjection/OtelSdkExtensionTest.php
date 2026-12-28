@@ -186,13 +186,16 @@ class OtelSdkExtensionTest extends TestCase
         $limits = $this->getDefinitionByClass(SDK\Trace\SpanLimits::class);
         $builder = $this->getDefinitionByClass(SDK\Trace\SpanLimitsBuilder::class);
 
+        $factory = $limits->getFactory();
+        $this->assertIsArray($factory);
+        $this->assertInstanceOf(Reference::class, $factory[0]);
         $this->assertReference(
             SDK\Trace\SpanLimitsBuilder::class,
-            $limits->getFactory()[0]
+            $factory[0]
         );
         $this->assertSame(
             'build',
-            $limits->getFactory()[1]
+            $factory[1]
         );
 
         // test limit builder method calls
@@ -340,12 +343,12 @@ class OtelSdkExtensionTest extends TestCase
                         break;
                 }
 
-                $this->assertIsReference(
-                    $exporter->getFactory()[0],
-                );
+                $factory = $exporter->getFactory();
+                $this->assertIsArray($factory);
+                $this->assertInstanceOf(Reference::class, $factory[0]);
                 $this->assertIsReferenceForClass(
                     $expectClass,
-                    $exporter->getFactory()[0],
+                    $factory[0],
                     'processor index ' . $index . ' reference ' . $reference
                 );
             }

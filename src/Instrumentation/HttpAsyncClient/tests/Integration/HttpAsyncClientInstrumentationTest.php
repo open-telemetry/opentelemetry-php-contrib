@@ -12,10 +12,12 @@ use Nyholm\Psr7\Request;
 use Nyholm\Psr7\Response;
 use OpenTelemetry\API\Instrumentation\Configurator;
 use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
+use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -77,6 +79,46 @@ class HttpAsyncClientInstrumentationTest extends TestCase
         $this->assertCount(1, $this->storage);
         $p1->wait();
         $this->assertCount(2, $this->storage);
+    }
+
+    /**
+     * @dataProvider statusProvider
+     */
+    public function test_an_error_response_sets_the_error_type(int $status, string $expectedStatus, ?string $expectedErrorType): void
+    {
+        $promise = $this->promise(new Response($status));
+        $this->client->method('sendAsyncRequest')->willReturn($promise);
+        $this->client->sendAsyncRequest(new Request('GET', 'http://example.com'));
+        $promise->wait();
+
+        $span = $this->storage->offsetGet(0);
+        $this->assertSame($expectedStatus, $span->getStatus()->getCode());
+        $this->assertSame($expectedErrorType, $span->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
+    }
+
+    public static function statusProvider(): array
+    {
+        return [
+            'success' => [200, StatusCode::STATUS_UNSET, null],
+            'client error' => [404, StatusCode::STATUS_ERROR, '404'],
+            'server error' => [500, StatusCode::STATUS_ERROR, '500'],
+        ];
+    }
+
+    public function test_a_rejected_promise_sets_the_error_type(): void
+    {
+        $promise = $this->promise(new \RuntimeException('refused'));
+        $this->client->method('sendAsyncRequest')->willReturn($promise);
+        $this->client->sendAsyncRequest(new Request('GET', 'http://example.com'));
+
+        try {
+            $promise->wait();
+            $this->fail('Expected RuntimeException to be thrown');
+        } catch (\RuntimeException) {
+            // expected
+        }
+
+        $this->assertSame(\RuntimeException::class, $this->storage->offsetGet(0)->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
     }
 
     /**

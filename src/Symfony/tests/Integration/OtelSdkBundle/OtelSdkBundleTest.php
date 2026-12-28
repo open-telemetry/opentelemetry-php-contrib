@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace OpenTelemetry\Tests\Contrib\Symfony\Integration\OtelSdkBundle;
 
 use Exception;
+use GuzzleHttp\Psr7\Utils;
 use OpenTelemetry\API;
 use OpenTelemetry\Contrib;
 use OpenTelemetry\Contrib\Symfony\OtelSdkBundle\DependencyInjection\OtelSdkExtension;
@@ -21,7 +22,6 @@ use Psr\Http\Message\RequestFactoryInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\StreamFactoryInterface;
-use Psr\Http\Message\StreamInterface;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\Yaml\Parser;
@@ -176,12 +176,13 @@ class OtelSdkBundleTest extends TestCase
         $response->getStatusCode()->willReturn(200);
 
         $client = $this->prophesize(ClientInterface::class);
-        $stream = $this->prophesize(StreamInterface::class);
+        $stream = Utils::streamFor('{}');
         $request = $this->prophesize(RequestInterface::class);
         $response = $this->prophesize(ResponseInterface::class);
 
         $request->withBody(Argument::cetera())->willReturn($request);
         $request->withHeader(Argument::cetera())->willReturn($request);
+        $request->getHeaderLine('Accept-Encoding')->willReturn('');
         $client->sendRequest($request)->willReturn($response);
 
         $requestFactory = $this->prophesize(RequestFactoryInterface::class);
@@ -194,7 +195,6 @@ class OtelSdkBundleTest extends TestCase
         $response->getStatusCode()->willReturn(200);
         $response->getBody()->willReturn($stream);
         $response->getHeaderLine('Content-Encoding')->willReturn('');
-        $stream->__toString()->willReturn('{}');
 
         $transport = new PsrTransport(
             $client->reveal(),

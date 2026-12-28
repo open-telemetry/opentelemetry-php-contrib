@@ -15,6 +15,7 @@ use OpenTelemetry\SDK\Trace\SpanProcessor\BatchSpanProcessor;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\SpanProcessorInterface;
 use PHPUnit\Framework\TestCase;
+use Prophecy\Prophet;
 
 class TraceableSpanProcessorTest extends TestCase
 {
@@ -93,10 +94,12 @@ class TraceableSpanProcessorTest extends TestCase
         $this->assertFalse((new TraceableSpanProcessor($spanProcessor, $dataCollector))->shutdown());
     }
 
-    public function spanProcessorWithExporterDataProvider(): iterable
+    public static function spanProcessorWithExporterDataProvider(): iterable
     {
-        $spanExporter = $this->createMock(SpanExporterInterface::class);
+        $prophet = new Prophet();
+        $spanExporter = $prophet->prophesize(SpanExporterInterface::class)->reveal();
+        $clock = $prophet->prophesize(ClockInterface::class)->reveal();
         yield 'simple span processor with Span Exporter' => [new SimpleSpanProcessor($spanExporter), $spanExporter];
-        yield 'batch span processor with Span Exporter' => [new BatchSpanProcessor($spanExporter, $this->createMock(ClockInterface::class)), $spanExporter];
+        yield 'batch span processor with Span Exporter' => [new BatchSpanProcessor($spanExporter, $clock), $spanExporter];
     }
 }

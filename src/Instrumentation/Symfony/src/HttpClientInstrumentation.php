@@ -16,6 +16,7 @@ use OpenTelemetry\Context\ContextKeyInterface;
 use OpenTelemetry\Context\Propagation\ArrayAccessGetterSetter;
 use function OpenTelemetry\Instrumentation\hook;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use OpenTelemetry\SemConv\TraceAttributes;
@@ -173,12 +174,13 @@ final class HttpClientInstrumentation
                         $span->setAttributes(self::urlAttributes($resolvedUrl));
                     }
 
-                    $statusCode = $info['http_code'] ?? null;
-                    if (0 !== $statusCode && null !== $statusCode && $span->isRecording() && !self::isFollowingRedirect($info)) {
+                    $statusCode = (int) ($info['http_code'] ?? 0);
+                    if (0 !== $statusCode && $span->isRecording() && !self::isFollowingRedirect($info)) {
                         $span->setAttribute(HttpAttributes::HTTP_RESPONSE_STATUS_CODE, $statusCode);
 
                         if ($statusCode >= 400 && $statusCode < 600) {
                             $span->setStatus(StatusCode::STATUS_ERROR);
+                            $span->setAttribute(ErrorAttributes::ERROR_TYPE, (string) $statusCode);
                         }
 
                         $span->end();
@@ -214,6 +216,7 @@ final class HttpClientInstrumentation
                 if (null !== $exception) {
                     $span->recordException($exception);
                     $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+                    $span->setAttribute(ErrorAttributes::ERROR_TYPE, $exception::class);
                     $span->end();
 
                     return;
@@ -224,6 +227,7 @@ final class HttpClientInstrumentation
 
                     if ($response->getStatusCode() >= 400 && $response->getStatusCode() < 600) {
                         $span->setStatus(StatusCode::STATUS_ERROR);
+                        $span->setAttribute(ErrorAttributes::ERROR_TYPE, (string) $response->getStatusCode());
                     }
                 }
 

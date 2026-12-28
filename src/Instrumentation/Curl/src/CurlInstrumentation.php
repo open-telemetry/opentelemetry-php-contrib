@@ -473,8 +473,12 @@ class CurlInstrumentation
     private static function setAttributesFromCurlGetInfo(CurlHandle $handle, SpanInterface $span)
     {
         $info = curl_getinfo($handle);
-        if (($value = $info['http_code']) != 0) {
+        if (($value = (int) $info['http_code']) !== 0) {
             $span->setAttribute(HttpAttributes::HTTP_RESPONSE_STATUS_CODE, $value);
+            if ($value >= 400 && $value < 600) {
+                $span->setStatus(StatusCode::STATUS_ERROR);
+                $span->setAttribute(ErrorAttributes::ERROR_TYPE, (string) $value);
+            }
         }
         if (($value = $info['download_content_length']) > -1) {
             $span->setAttribute(HttpAttributes::HTTP_RESPONSE_HEADER . '.content_length', $value);

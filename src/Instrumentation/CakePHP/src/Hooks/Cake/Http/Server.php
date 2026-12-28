@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace OpenTelemetry\Contrib\Instrumentation\CakePHP\Hooks\Cake\Http;
 
+use Cake\Http\ServerRequest;
 use Cake\Routing\Exception\MissingRouteException;
 use Cake\Routing\Router;
 use OpenTelemetry\API\Trace\StatusCode;
@@ -11,6 +12,7 @@ use OpenTelemetry\Context\Context;
 use OpenTelemetry\Contrib\Instrumentation\CakePHP\Hooks\CakeHook;
 use OpenTelemetry\Contrib\Instrumentation\CakePHP\Hooks\CakeHookTrait;
 use function OpenTelemetry\Instrumentation\hook;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
@@ -42,21 +44,19 @@ class Server implements CakeHook
                 }
                 $scope->detach();
 
-                /** @var ServerRequestInterface $request */
-                $request = $params[0];
-                $route = $this->getRouteTemplate($request);
+                $route = $this->getRouteTemplate($params[0] ?? null);
                 $span = \OpenTelemetry\API\Trace\Span::fromContext($scope->context());
 
                 if ($route && $this->isRoot()) {
                     $span->setAttribute(HttpAttributes::HTTP_ROUTE, $route);
                 }
                 if ($exception) {
-                    $span->recordException($exception);
-                    $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+                    self::recordException($span, $exception);
                 }
                 if ($response) {
                     if ($response->getStatusCode() >= 500) {
                         $span->setStatus(StatusCode::STATUS_ERROR);
+                        $span->setAttribute(ErrorAttributes::ERROR_TYPE, (string) $response->getStatusCode());
                     }
 
                     $span->setAttribute(HttpAttributes::HTTP_RESPONSE_STATUS_CODE, $response->getStatusCode());
@@ -69,12 +69,12 @@ class Server implements CakeHook
         );
     }
 
-    /**
-     * @param $request
-     * @return string|null
-     */
-    private function getRouteTemplate($request): string|null
+    private function getRouteTemplate(?ServerRequestInterface $request): string|null
     {
+        if (!$request instanceof ServerRequest) {
+            return null;
+        }
+
         try {
             $route = Router::parseRequest($request);
 

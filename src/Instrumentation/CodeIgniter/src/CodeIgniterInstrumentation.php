@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace OpenTelemetry\Contrib\Instrumentation\CodeIgniter;
 
 use CodeIgniter\CodeIgniter;
+use CodeIgniter\Config\Services;
+use CodeIgniter\Exceptions\HTTPExceptionInterface;
 use CodeIgniter\HTTP\DownloadResponse;
+use CodeIgniter\HTTP\Exceptions\HTTPException;
 use CodeIgniter\HTTP\RequestInterface;
+use CodeIgniter\HTTP\ResponsableInterface;
 use CodeIgniter\HTTP\ResponseInterface;
 use OpenTelemetry\API\Globals;
 use OpenTelemetry\API\Instrumentation\CachedInstrumentation;
@@ -16,6 +20,7 @@ use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
 use function OpenTelemetry\Instrumentation\hook;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Attributes\ServerAttributes;
@@ -124,8 +129,9 @@ class CodeIgniterInstrumentation
                         }
                     }
 
-                    if ($statusCode >= 400 && $statusCode < 600) {
+                    if ($statusCode >= 500) {
                         $span->setStatus(StatusCode::STATUS_ERROR);
+                        $span->setAttribute(ErrorAttributes::ERROR_TYPE, (string) $statusCode);
                     }
 
                     $prop = Globals::responsePropagator();
@@ -144,12 +150,43 @@ class CodeIgniterInstrumentation
 
                 if ($exception) {
                     $span->recordException($exception);
-                    $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+
+                    $statusCode = CodeIgniterInstrumentation::getStatusCode($exception);
+                    if ($statusCode !== null) {
+                        $span->setAttribute(HttpAttributes::HTTP_RESPONSE_STATUS_CODE, $statusCode);
+                    }
+                    if ($statusCode === null || $statusCode >= 500) {
+                        $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+                        $span->setAttribute(ErrorAttributes::ERROR_TYPE, $exception::class);
+                    }
                 }
 
                 $span->end();
             }
         );
+    }
+
+    /**
+     * The status code CodeIgniter answers an exception with, or null for its error page with a 500.
+     */
+    protected static function getStatusCode(\Throwable $exception): ?int
+    {
+        if ($exception instanceof ResponsableInterface) {
+            /** @psalm-suppress DeprecatedMethod */
+            /** @phan-suppress-next-line PhanDeprecatedFunction */
+            return $exception->getResponse()->getStatusCode();
+        }
+        if (!$exception instanceof HTTPExceptionInterface) {
+            return null;
+        }
+
+        try {
+            /** @psalm-suppress DeprecatedMethod */
+            /** @phan-suppress-next-line PhanDeprecatedFunction */
+            return Services::response(null, false)->setStatusCode((int) $exception->getCode())->getStatusCode();
+        } catch (HTTPException) {
+            return null;
+        }
     }
 
     protected static function getControllerClassName(mixed $controller): ?string

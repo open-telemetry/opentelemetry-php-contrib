@@ -13,11 +13,13 @@ use OpenTelemetry\API\Instrumentation\Configurator;
 use OpenTelemetry\API\Trace\Propagation\TraceContextPropagator;
 use OpenTelemetry\API\Trace\Span;
 use OpenTelemetry\API\Trace\SpanInterface;
+use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\ScopeInterface;
 use OpenTelemetry\SDK\Trace\SpanExporter\InMemoryExporter;
 use OpenTelemetry\SDK\Trace\SpanProcessor\SimpleSpanProcessor;
 use OpenTelemetry\SDK\Trace\TracerProvider;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -110,6 +112,27 @@ class Psr15InstrumentationTest extends TestCase
         $span = $this->storage->offsetGet(0);
         $this->assertSame('foo', $span->getStatus()->getDescription());
         $this->assertSame('exception', $span->getEvents()[0]->getName());
+        $this->assertSame(Exception::class, $span->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
+    }
+
+    /**
+     * @dataProvider statusProvider
+     */
+    public function test_only_a_5xx_response_is_a_server_error(int $status, string $expectedStatus, ?string $expectedErrorType): void
+    {
+        $this->createHandler(response: new Response($status))->handle($this->request);
+
+        $span = $this->storage->offsetGet(0);
+        $this->assertSame($expectedStatus, $span->getStatus()->getCode());
+        $this->assertSame($expectedErrorType, $span->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
+    }
+
+    public static function statusProvider(): array
+    {
+        return [
+            'client error' => [404, StatusCode::STATUS_UNSET, null],
+            'server error' => [500, StatusCode::STATUS_ERROR, '500'],
+        ];
     }
 
     public function test_middleware_process(): void
@@ -147,6 +170,7 @@ class Psr15InstrumentationTest extends TestCase
         $span = $this->storage->offsetGet(0);
         $this->assertSame('foo', $span->getStatus()->getDescription());
         $this->assertSame('exception', $span->getEvents()[0]->getName());
+        $this->assertSame(Exception::class, $span->getAttributes()->get(ErrorAttributes::ERROR_TYPE));
     }
 
     public function test_middleware_span_name_for_anonymous_class(): void
@@ -196,13 +220,15 @@ class Psr15InstrumentationTest extends TestCase
         }
     }
 
-    private function createHandler(?Exception $e = null): RequestHandlerInterface
+    private function createHandler(?Exception $e = null, ?ResponseInterface $response = null): RequestHandlerInterface
     {
-        return new class($e) implements RequestHandlerInterface {
+        return new class($e, $response) implements RequestHandlerInterface {
             private ?Exception $exception;
-            public function __construct(?Exception $exception = null)
+            private ?ResponseInterface $response;
+            public function __construct(?Exception $exception = null, ?ResponseInterface $response = null)
             {
                 $this->exception = $exception;
+                $this->response = $response;
             }
             public function handle(ServerRequestInterface $request): ResponseInterface
             {
@@ -212,7 +238,7 @@ class Psr15InstrumentationTest extends TestCase
                 $span = $request->getAttribute(SpanInterface::class);
                 Assert::assertInstanceOf(Span::class, $span);
 
-                return new Response();
+                return $this->response ?? new Response();
             }
         };
     }

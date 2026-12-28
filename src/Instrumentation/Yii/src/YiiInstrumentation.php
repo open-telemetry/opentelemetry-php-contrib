@@ -12,13 +12,16 @@ use OpenTelemetry\API\Trace\StatusCode;
 use OpenTelemetry\Context\Context;
 use function OpenTelemetry\Instrumentation\hook;
 use OpenTelemetry\SemConv\Attributes\CodeAttributes;
+use OpenTelemetry\SemConv\Attributes\ErrorAttributes;
 use OpenTelemetry\SemConv\Attributes\HttpAttributes;
 use OpenTelemetry\SemConv\Attributes\NetworkAttributes;
 use OpenTelemetry\SemConv\Attributes\UrlAttributes;
 use OpenTelemetry\SemConv\Incubating\Attributes\HttpIncubatingAttributes;
+use yii\base\Controller as BaseController;
 use yii\base\InlineAction;
 use yii\web\Application;
 use yii\web\Controller;
+use yii\web\HttpException;
 use yii\web\Request;
 use yii\web\Response;
 
@@ -95,8 +98,9 @@ class YiiInstrumentation
                         }
                     }
 
-                    if ($statusCode >= 400 && $statusCode < 600) {
+                    if ($statusCode >= 500) {
                         $span->setStatus(StatusCode::STATUS_ERROR);
+                        $span->setAttribute(ErrorAttributes::ERROR_TYPE, (string) $statusCode);
                     }
 
                     $prop = Globals::responsePropagator();
@@ -105,7 +109,17 @@ class YiiInstrumentation
 
                 if ($exception) {
                     $span->recordException($exception);
-                    $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+
+                    // Yii answers an HttpException with its status code. A code it can't send, or any other exception, is a 500
+                    $statusCode = $exception instanceof HttpException ? (int) $exception->statusCode : 0;
+                    $isStatusCode = $statusCode >= 100 && $statusCode < 600;
+                    if ($isStatusCode) {
+                        $span->setAttribute(HttpAttributes::HTTP_RESPONSE_STATUS_CODE, $statusCode);
+                    }
+                    if (!$isStatusCode || $statusCode >= 500) {
+                        $span->setStatus(StatusCode::STATUS_ERROR, $exception->getMessage());
+                        $span->setAttribute(ErrorAttributes::ERROR_TYPE, $exception::class);
+                    }
                 }
 
                 $span->end();
@@ -116,7 +130,7 @@ class YiiInstrumentation
             Controller::class,
             'beforeAction',
             pre: static function (
-                Controller $controller,
+                BaseController $controller,
                 array $params,
                 string $class,
                 string $function,
