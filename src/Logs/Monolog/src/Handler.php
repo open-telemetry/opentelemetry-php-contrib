@@ -9,11 +9,15 @@ use Monolog\Formatter\FormatterInterface;
 use Monolog\Formatter\NormalizerFormatter;
 use Monolog\Handler\AbstractProcessingHandler;
 use OpenTelemetry\API\Logs as API;
+use OpenTelemetry\Contrib\Logs\Monolog\ConfigEnv\HandlerEnvLoader;
 use Throwable;
 
 class Handler extends AbstractProcessingHandler
 {
-    public const OTEL_PHP_MONOLOG_ATTRIB_MODE = 'OTEL_PHP_MONOLOG_ATTRIB_MODE';
+    /**
+     * @deprecated Use {@see HandlerEnvLoader::OTEL_PHP_MONOLOG_ATTRIB_MODE}. The handler does not read the environment.
+     */
+    public const OTEL_PHP_MONOLOG_ATTRIB_MODE = HandlerEnvLoader::OTEL_PHP_MONOLOG_ATTRIB_MODE;
     public const MODE_PSR3 = 'psr3';
     public const MODE_OTEL = 'otel';
     public const MODES = [
@@ -21,31 +25,35 @@ class Handler extends AbstractProcessingHandler
         self::MODE_OTEL,
     ];
     public const DEFAULT_MODE = self::MODE_PSR3;
-    private string $mode;
 
     /** @var API\LoggerInterface[] */
     private array $loggers = [];
     private API\LoggerProviderInterface $loggerProvider;
     private ?FormatterInterface $formatterInterface;
+    private readonly HandlerConfiguration $config;
 
     /**
+     * @param HandlerConfiguration|null $config null for the configuration that the SDK autoloader loaded,
+     *        which is where `OTEL_PHP_MONOLOG_ATTRIB_MODE` is read
+     *
      * @psalm-suppress InvalidArgument
      */
-    public function __construct(API\LoggerProviderInterface $loggerProvider, $level, bool $bubble = true, ?FormatterInterface $formatterInterface = null, HandlerConfiguration $config = new HandlerConfiguration())
-    {
+    public function __construct(
+        API\LoggerProviderInterface $loggerProvider,
+        $level,
+        bool $bubble = true,
+        ?FormatterInterface $formatterInterface = null,
+        ?HandlerConfiguration $config = null,
+    ) {
         parent::__construct($level, $bubble);
         $this->loggerProvider = $loggerProvider;
         $this->formatterInterface = $formatterInterface;
-        $this->mode = $config->mode;
+        $this->config = $config ?? DefaultHandlerConfiguration::get();
     }
 
     protected function getLogger(string $channel): API\LoggerInterface
     {
-        if (!array_key_exists($channel, $this->loggers)) {
-            $this->loggers[$channel] = $this->loggerProvider->getLogger($channel);
-        }
-
-        return $this->loggers[$channel];
+        return $this->loggers[$channel] ??= $this->loggerProvider->getLogger($channel);
     }
 
     protected function getDefaultFormatter(): FormatterInterface
@@ -64,7 +72,7 @@ class Handler extends AbstractProcessingHandler
         ;
 
         foreach (['context', 'extra'] as $key) {
-            if ($this->mode === self::MODE_PSR3 && isset($formatted[$key]) && count($formatted[$key]) > 0) {
+            if ($this->config->mode === self::MODE_PSR3 && isset($formatted[$key]) && count($formatted[$key]) > 0) {
                 $recordBuilder->setAttribute($key, $formatted[$key]);
             }
             if (isset($record[$key]) && $record[$key] !== []) {
@@ -78,7 +86,7 @@ class Handler extends AbstractProcessingHandler
 
                         continue;
                     }
-                    switch ($this->mode) {
+                    switch ($this->config->mode) {
                         case self::MODE_PSR3:
                             $recordBuilder->setAttribute(sprintf('%s.%s', $key, $attributeName), $attribute);
 
