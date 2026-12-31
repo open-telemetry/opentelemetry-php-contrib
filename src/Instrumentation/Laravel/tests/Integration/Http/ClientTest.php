@@ -25,7 +25,7 @@ class ClientTest extends TestCase
         ]);
 
         $response = Http::get('missing.opentelemetry.io');
-        $span = $this->storage[0];
+        $span = $this->spanStorage[0];
         /** @psalm-suppress PossiblyUndefinedMethod */
         self::assertEquals(404, $response->status());
         self::assertEquals('GET', $span->getName());
@@ -33,7 +33,7 @@ class ClientTest extends TestCase
         self::assertEquals(StatusCode::STATUS_ERROR, $span->getStatus()->getCode());
 
         $response = Http::post('ok.opentelemetry.io/foo?param=bar');
-        $span = $this->storage[1];
+        $span = $this->spanStorage[1];
         /** @psalm-suppress PossiblyUndefinedMethod */
         self::assertEquals(201, $response->status());
         self::assertEquals('POST', $span->getName());
@@ -41,7 +41,7 @@ class ClientTest extends TestCase
         self::assertEquals(StatusCode::STATUS_UNSET, $span->getStatus()->getCode());
 
         $response = Http::get('redirect.opentelemetry.io');
-        $span = $this->storage[2];
+        $span = $this->spanStorage[2];
         /** @psalm-suppress PossiblyUndefinedMethod */
         self::assertEquals(302, $response->status());
         self::assertEquals('GET', $span->getName());
@@ -58,7 +58,7 @@ class ClientTest extends TestCase
         } catch (\Exception) {
         }
 
-        $span = $this->storage[0];
+        $span = $this->spanStorage[0];
         self::assertEquals('PATCH', $span->getName());
         self::assertEquals('http://fail', $span->getAttributes()->get(UrlAttributes::URL_FULL));
         self::assertEquals(StatusData::create(StatusCode::STATUS_ERROR, 'Connection failed'), $span->getStatus());

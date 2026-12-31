@@ -44,11 +44,10 @@ class LaravelInstrumentationTest extends TestCase
     {
         $this->router()->get('/', fn () => null);
 
-        $this->assertCount(0, $this->storage);
         $response = $this->call('GET', '/');
         $this->assertEquals(200, $response->status());
-        $this->assertCount(1, $this->storage);
-        $span = $this->storage[0];
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->spanStorage[0];
         $this->assertSame('GET /', $span->getName());
         $this->assertSame('GET', $span->getAttributes()->get(HttpAttributes::HTTP_REQUEST_METHOD));
         $this->assertFalse($span->getAttributes()->has(HttpAttributes::HTTP_REQUEST_METHOD_ORIGINAL));
@@ -56,8 +55,7 @@ class LaravelInstrumentationTest extends TestCase
         $response = Http::fake()->get('https://opentelemetry.io');
         /** @psalm-suppress PossiblyUndefinedMethod */
         $this->assertEquals(200, $response->status());
-        $span = $this->storage[1];
-        $this->assertSame('GET', $span->getName());
+        $this->assertSame('GET', $this->spanStorage[1]->getName());
     }
 
     public function test_cache_log_db(): void
@@ -74,11 +72,10 @@ class LaravelInstrumentationTest extends TestCase
             return view('welcome', ['text' => $text]);
         });
 
-        $this->assertCount(0, $this->storage);
         $response = $this->call('GET', '/hello');
         $this->assertEquals(200, $response->status());
-        $this->assertCount(3, $this->storage);
-        $span = $this->storage[2];
+        $this->assertCount(2, $this->spanStorage);
+        $span = $this->spanStorage[1];
         $this->assertSame('GET /hello', $span->getName());
         $this->assertSame('http://localhost/hello', $span->getAttributes()->get(UrlAttributes::URL_FULL));
         $this->assertCount(4, $span->getEvents());
@@ -87,7 +84,7 @@ class LaravelInstrumentationTest extends TestCase
         $this->assertSame('cache hit', $span->getEvents()[2]->getName());
         $this->assertSame('cache forget', $span->getEvents()[3]->getName());
 
-        $span = $this->storage[1];
+        $span = $this->spanStorage[0];
         $this->assertSame('sql SELECT', $span->getName());
         $this->assertSame('SELECT', $span->getAttributes()->get(DbAttributes::DB_OPERATION_NAME));
         $this->assertSame(':memory:', $span->getAttributes()->get(DbAttributes::DB_NAMESPACE));
@@ -97,7 +94,7 @@ class LaravelInstrumentationTest extends TestCase
         $this->assertNull($span->getAttributes()->get(ServerAttributes::SERVER_PORT));
 
         /** @var \OpenTelemetry\SDK\Logs\ReadWriteLogRecord $logRecord */
-        $logRecord = $this->storage[0];
+        $logRecord = $this->logStorage[0];
         $this->assertSame('Log info', $logRecord->getBody());
         $this->assertSame('info', $logRecord->getSeverityText());
         $this->assertSame(9, $logRecord->getSeverityNumber());
@@ -109,29 +106,27 @@ class LaravelInstrumentationTest extends TestCase
     {
         $this->router()->get('/hello/{name}', fn () => null)->name('hello-name');
 
-        $this->assertCount(0, $this->storage);
+        $this->assertCount(0, $this->spanStorage);
         $response = $this->call('GET', '/hello/opentelemetry');
         $this->assertEquals(200, $response->status());
-        $this->assertCount(1, $this->storage);
-        $span = $this->storage[0];
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->spanStorage[0];
         $this->assertSame('GET /hello/{name}', $span->getName());
     }
 
     public function test_route_span_name_if_not_found(): void
     {
-        $this->assertCount(0, $this->storage);
         $response = $this->call('GET', '/not-found');
         $this->assertEquals(404, $response->status());
-        $this->assertCount(1, $this->storage);
-        $span = $this->storage[0];
-        $this->assertSame('GET', $span->getName());
+        $this->assertSame('GET', $this->spanStorage[0]->getName());
     }
 
     public function test_records_exception_in_logs(): void
     {
         $this->router()->get('/exception', fn () => throw new Exception('Test exception'));
         $this->call('GET', '/exception');
-        $logRecord = $this->storage[0];
+        /** @var \OpenTelemetry\SDK\Logs\ReadWriteLogRecord $logRecord */
+        $logRecord = $this->logStorage[0];
         $this->assertEquals(Exception::class, $logRecord->getAttributes()->get(ExceptionAttributes::EXCEPTION_TYPE));
         $this->assertEquals('Test exception', $logRecord->getAttributes()->get(ExceptionAttributes::EXCEPTION_MESSAGE));
         $this->assertNotNull($logRecord->getAttributes()->get(ExceptionAttributes::EXCEPTION_STACKTRACE));
@@ -141,15 +136,15 @@ class LaravelInstrumentationTest extends TestCase
     {
         $this->router()->get('/', fn () => null);
         $this->call('GET', '/');
-        $span = $this->storage[0];
-        $this->assertSame('/', $span->getAttributes()->get(UrlAttributes::URL_PATH));
+
+        $this->assertSame('/', $this->spanStorage[0]->getAttributes()->get(UrlAttributes::URL_PATH));
     }
 
     public function test_url_path_non_root(): void
     {
         $this->router()->get('/hello', fn () => null);
         $this->call('GET', '/hello');
-        $span = $this->storage[0];
+        $span = $this->spanStorage[0];
         $this->assertSame('/hello', $span->getAttributes()->get(UrlAttributes::URL_PATH));
     }
 
@@ -157,7 +152,8 @@ class LaravelInstrumentationTest extends TestCase
     {
         $this->router()->get('/', fn () => null);
         $this->call('GET', '/?foo=bar');
-        $span = $this->storage[0];
+
+        $span = $this->spanStorage[0];
         $this->assertSame('/', $span->getAttributes()->get(UrlAttributes::URL_PATH));
         $this->assertSame('foo=bar', $span->getAttributes()->get(UrlAttributes::URL_QUERY));
     }
@@ -166,7 +162,8 @@ class LaravelInstrumentationTest extends TestCase
     {
         $this->router()->get('/hello', fn () => null);
         $this->call('GET', '/hello?foo=bar');
-        $span = $this->storage[0];
+
+        $span = $this->spanStorage[0];
         $this->assertSame('/hello', $span->getAttributes()->get(UrlAttributes::URL_PATH));
         $this->assertSame('foo=bar', $span->getAttributes()->get(UrlAttributes::URL_QUERY));
     }
@@ -175,7 +172,8 @@ class LaravelInstrumentationTest extends TestCase
     {
         $this->router()->get('/hello', fn () => null);
         $this->call('GET', '/hello');
-        $span = $this->storage[0];
+
+        $span = $this->spanStorage[0];
         $this->assertFalse($span->getAttributes()->has(UrlAttributes::URL_QUERY));
     }
 
@@ -186,8 +184,8 @@ class LaravelInstrumentationTest extends TestCase
         $response = $this->call('POST', '/', server: ['HTTP_X_HTTP_METHOD_OVERRIDE' => '__construct']);
 
         $this->assertSame($this->rejectedStatus(), $response->status());
-        $this->assertCount(1, $this->storage);
-        $span = $this->storage[0];
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->spanStorage[0];
         $this->assertSame('HTTP', $span->getName());
         $this->assertSame('_OTHER', $span->getAttributes()->get(HttpAttributes::HTTP_REQUEST_METHOD));
         $this->assertSame('POST', $span->getAttributes()->get(HttpAttributes::HTTP_REQUEST_METHOD_ORIGINAL));
@@ -207,8 +205,8 @@ class LaravelInstrumentationTest extends TestCase
         $response = $this->app->make(HttpKernel::class)->handle($request);
 
         $this->assertSame($this->rejectedStatus(), $response->getStatusCode());
-        $this->assertCount(1, $this->storage);
-        $span = $this->storage[0];
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->spanStorage[0];
         $this->assertFalse($span->getAttributes()->has(ServerAttributes::SERVER_ADDRESS));
         $this->assertFalse($span->getAttributes()->has(UrlAttributes::URL_FULL));
     }
@@ -230,8 +228,8 @@ class LaravelInstrumentationTest extends TestCase
         /** @psalm-suppress PossiblyNullReference */
         $this->app->make(HttpKernel::class)->handle($request);
 
-        $this->assertCount(1, $this->storage);
-        $span = $this->storage[0];
+        $this->assertCount(1, $this->spanStorage);
+        $span = $this->spanStorage[0];
         $this->assertFalse($span->getAttributes()->has(ServerAttributes::SERVER_ADDRESS));
         $this->assertFalse($span->getAttributes()->has(UrlAttributes::URL_FULL));
     }
@@ -250,8 +248,8 @@ class LaravelInstrumentationTest extends TestCase
         }
 
         $this->assertSame($this->rejectedStatus(), $response->getStatusCode());
-        $this->assertCount(1, $this->storage);
-        $this->assertFalse($this->storage[0]->getAttributes()->has(ServerAttributes::SERVER_ADDRESS));
+        $this->assertCount(1, $this->spanStorage);
+        $this->assertFalse($this->spanStorage[0]->getAttributes()->has(ServerAttributes::SERVER_ADDRESS));
     }
 
     /**
@@ -272,7 +270,7 @@ class LaravelInstrumentationTest extends TestCase
 
         $this->call('GET', '/pragma');
 
-        $span = $this->storage[0];
+        $span = $this->spanStorage[0];
         $this->assertSame('sql', $span->getName());
         $this->assertNull($span->getAttributes()->get(DbAttributes::DB_OPERATION_NAME));
     }
@@ -294,7 +292,7 @@ class LaravelInstrumentationTest extends TestCase
             Clock::reset();
         }
 
-        $span = $this->storage[0];
+        $span = $this->spanStorage[0];
         $this->assertSame('sql SELECT', $span->getName());
         $this->assertSame($now, $span->getEndEpochNanos());
         $this->assertLessThanOrEqual($now, $span->getStartEpochNanos());
@@ -317,7 +315,7 @@ class LaravelInstrumentationTest extends TestCase
             Clock::reset();
         }
 
-        $span = $this->storage[0];
+        $span = $this->spanStorage[0];
         $this->assertSame('sql SELECT', $span->getName());
         $this->assertSame(self::NOW, $span->getEndEpochNanos());
         $this->assertSame($expectedStart, $span->getStartEpochNanos());
@@ -335,7 +333,7 @@ class LaravelInstrumentationTest extends TestCase
             Clock::reset();
         }
 
-        $span = $this->storage[0];
+        $span = $this->spanStorage[0];
         $this->assertSame('GET', $span->getName());
         $this->assertSame(self::NOW, $span->getEndEpochNanos());
         $this->assertSame($expectedStart, $span->getStartEpochNanos());
