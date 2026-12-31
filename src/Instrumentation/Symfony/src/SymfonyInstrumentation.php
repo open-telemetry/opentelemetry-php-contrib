@@ -99,10 +99,18 @@ final class SymfonyInstrumentation
                         ->setAttribute(ServerAttributes::SERVER_PORT, self::read(static fn () => $probe->getPort()))
                         ->startSpan();
                     $request->attributes->set(SpanInterface::class, $span);
+                    if ($type !== HttpKernelInterface::SUB_REQUEST) {
+                        self::mainRequestSpans()[$request] = $span;
+                    }
                 } else {
                     $span = $builder->startSpan();
                 }
-                $context = $span->storeInContext($parent);
+                if ($request && $type === HttpKernelInterface::SUB_REQUEST) {
+                    self::subRequests()[$request] = true;
+                }
+                $context = $span->storeInContext($parent)
+                    ->with(self::handledSpan(), $span)
+                    ->with(self::handleCall(), new \stdClass());
                 if ($type !== HttpKernelInterface::SUB_REQUEST) {
                     $context = $context->with(self::mainRequestSpan(), $span);
                 }
@@ -123,13 +131,31 @@ final class SymfonyInstrumentation
                 $type = $params[1] ?? HttpKernelInterface::MAIN_REQUEST;
                 $isSubRequest = ($type === HttpKernelInterface::SUB_REQUEST);
 
-                // MAIN_REQUEST without exception: let terminate() handle everything
+                // MAIN_REQUEST without exception: terminate() ends the span. The response is sent
+                // before terminate() runs, so traceresponse has to be added here.
                 if (!$isSubRequest && null === $exception) {
+                    // Not the span on top: a main request handled inside this one can still be attached.
+                    $request = ($params[0] instanceof Request) ? $params[0] : null;
+                    $span = null !== $request ? (self::mainRequestSpans()[$request] ?? null) : null;
+                    if (null !== $response && $span instanceof SpanInterface && !self::sharedCacheMayStore($response)) {
+                        Globals::responsePropagator()->inject(
+                            $response,
+                            ResponsePropagationSetter::instance(),
+                            $span->storeInContext($scope->context()),
+                        );
+                    }
+
                     return;
                 }
 
-                $span = Span::fromContext($scope->context());
-                $scope->detach();
+                $span = $scope->context()->get(self::handledSpan());
+                $call = $scope->context()->get(self::handleCall());
+                if ($span instanceof SpanInterface && is_object($call)) {
+                    self::detachScopesOf(self::handleCall(), $call);
+                } else {
+                    $span = Span::fromContext($scope->context());
+                    $scope->detach();
+                }
 
                 // Record exception if present
                 if (null !== $exception) {
@@ -159,13 +185,18 @@ final class SymfonyInstrumentation
                 if (null === $scope) {
                     return;
                 }
-                $span = $scope->context()->get(self::mainRequestSpan());
-                if (!$span instanceof SpanInterface || $span !== Span::fromContext($scope->context())) {
+                $request = ($params[0] instanceof Request) ? $params[0] : null;
+                // terminate() can be called for a sub-request while its main request is still running.
+                if (null !== $request && isset(self::subRequests()[$request]) && !isset(self::mainRequestSpans()[$request])) {
                     return;
                 }
-                $scope->detach();
+                $span = $scope->context()->get(self::mainRequestSpan());
+                $call = $scope->context()->get(self::handleCall());
+                if (!$span instanceof SpanInterface || !is_object($call)) {
+                    return;
+                }
+                self::detachScopesOf(self::handleCall(), $call);
 
-                $request = ($params[0] instanceof Request) ? $params[0] : null;
                 $response = ($params[1] instanceof Response) ? $params[1] : null;
                 if (null !== $request) {
                     $routeName = $request->attributes->get('_route', '');
@@ -205,9 +236,6 @@ final class SymfonyInstrumentation
 
                 $span->setAttribute(HttpIncubatingAttributes::HTTP_RESPONSE_BODY_SIZE, $contentLength);
 
-                $prop = Globals::responsePropagator();
-                $prop->inject($response, ResponsePropagationSetter::instance(), $scope->context());
-
                 $span->end();
             }
         );
@@ -240,6 +268,77 @@ final class SymfonyInstrumentation
         static $key = null;
 
         return $key ??= Context::createKey(self::class . '::mainRequestSpan');
+    }
+
+    private static function handledSpan(): ContextKeyInterface
+    {
+        static $key = null;
+
+        return $key ??= Context::createKey(self::class . '::handledSpan');
+    }
+
+    /**
+     * Holds an object unique to each handle() call. The span cannot tell calls apart: a no-op tracer
+     * gives a sub-request the span of its main request.
+     */
+    private static function handleCall(): ContextKeyInterface
+    {
+        static $key = null;
+
+        return $key ??= Context::createKey(self::class . '::handleCall');
+    }
+
+    /**
+     * The requests handled as a sub-request.
+     *
+     * @return \WeakMap<Request, true>
+     */
+    private static function subRequests(): \WeakMap
+    {
+        static $map = null;
+
+        /** @var \WeakMap<Request, true> */
+        return $map ??= new \WeakMap();
+    }
+
+    /**
+     * Detaches the scope handle() attached, and any scope the application left on top of it.
+     *
+     * A context made from the one handle() attached keeps its value under the key, so every scope from
+     * the top down to handle()'s own holds it, and the scope below handle()'s does not.
+     */
+    private static function detachScopesOf(ContextKeyInterface $key, object $value): void
+    {
+        while (($scope = Context::storage()->scope()) !== null && $scope->context()->get($key) === $value) {
+            $scope->detach();
+        }
+    }
+
+    /**
+     * The span of each request handled as a main request. The request's SpanInterface attribute is
+     * replaced if the same request is handled again as a sub-request.
+     *
+     * @return \WeakMap<Request, SpanInterface>
+     */
+    private static function mainRequestSpans(): \WeakMap
+    {
+        static $map = null;
+
+        /** @var \WeakMap<Request, SpanInterface> */
+        return $map ??= new \WeakMap();
+    }
+
+    /**
+     * Whether the response says a shared cache, a CDN included, may store it and hand its propagation
+     * headers to everyone it is served to. HttpCache's default_ttl is applied after handle() returns.
+     */
+    private static function sharedCacheMayStore(Response $response): bool
+    {
+        return $response->isCacheable()
+            || $response->headers->hasCacheControlDirective('public')
+            || $response->headers->hasCacheControlDirective('s-maxage')
+            || $response->headers->has('CDN-Cache-Control')
+            || str_contains(strtolower(implode(',', $response->headers->all('Surrogate-Control'))), 'max-age');
     }
 
     /**
