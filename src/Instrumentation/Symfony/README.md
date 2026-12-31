@@ -38,6 +38,17 @@ When a request URL is relative, the client resolves it against its `base_uri` op
 `url.full` and `peer.service` are then updated from the response info once the request has started, so a sampler only
 sees the URL as it was requested. Credentials in `url.full` are redacted.
 
+### Response propagation
+
+With a response propagator configured, such as `traceresponse` or `server-timing`, its headers are added to the main
+request's response when `HttpKernel::handle()` returns. A response a shared cache may store (`Response::isCacheable()`,
+`public`, `s-maxage`, `CDN-Cache-Control` or a `Surrogate-Control` `max-age`) gets none, so one request's trace isn't
+handed to everyone the cache serves. Other CDN-specific headers are not checked.
+
+`HttpCache` with a `default_ttl` makes other responses public after `handle()` returns. Adding the headers to its
+`skip_response_headers` option (Symfony 6.3+) keeps them out of its own store, but the response it sends still carries
+them, so a cache in front of it would store them too.
+
 ## Installation via composer
 
 ```bash
